@@ -1,4 +1,5 @@
 import type { Division, Stage } from "../rules.ts";
+import type { AutoSpec } from "../estimating/templates.ts";
 
 export const TIERS = ["good", "better", "best"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -39,6 +40,10 @@ export type ScopeItemInput = {
   unitCostCents?: number;      // labor / misc only; materials price from the catalog
   color?: string;
   unit?: string;               // labor / misc lines: what the quantity is measured in (sq, lf, ea)
+  /** Filled from a template: how the quantity is worked out from the measurements (the server works it out again). */
+  auto?: AutoSpec | null;
+  /** The estimator typed over the worked-out quantity; kept as typed, also when the measurements change. */
+  manual?: boolean;
 };
 
 export type ComputedItem = {
@@ -54,6 +59,10 @@ export type ComputedItem = {
   color: string | null;
   /** Labor and other lines only: sq, lf, ea... Material lines use the catalog product's unit. */
   unit?: string | null;
+  /** Lines filled from a template: the formula. Absent/null for lines typed by hand. */
+  auto?: AutoSpec | null;
+  /** True when the estimator typed over the worked-out quantity. */
+  manual?: boolean;
 };
 
 export type ComputedScope = {

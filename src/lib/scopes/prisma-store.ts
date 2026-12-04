@@ -1,4 +1,5 @@
-import type { PrismaClient } from "../../generated/prisma/client.ts";
+import { Prisma, type PrismaClient } from "../../generated/prisma/client.ts";
+import { autoSpecProblem, cleanAutoSpec } from "../estimating/templates.ts";
 import type { Division, Stage } from "../rules.ts";
 import type {
   ComputedScope, JobAccess, JobSummary, LineKind, Product, ScopeStore, StoredScope, Tier,
@@ -7,7 +8,7 @@ import type {
 type DbItem = {
   id: string; kind: string; sortOrder: number; productId: string | null; description: string;
   quantity: { toString(): string }; unitCostCents: bigint; unitPriceCents: bigint; color: string | null;
-  unit: string | null;
+  unit: string | null; autoSpec?: unknown; qtyManual?: boolean;
 };
 type DbScope = {
   id: string; division: string; selected: boolean; tier: string; title: string; saleCents: bigint; costCents: bigint;
@@ -25,6 +26,7 @@ export function toStored(s: DbScope): StoredScope {
       id: i.id, kind: i.kind as LineKind, sortOrder: i.sortOrder, productId: i.productId,
       description: i.description, quantity: Number(i.quantity.toString()),
       unitCostCents: Number(i.unitCostCents), unitPriceCents: Number(i.unitPriceCents), color: i.color, unit: i.unit,
+      auto: autoSpecProblem(i.autoSpec) ? null : cleanAutoSpec(i.autoSpec), manual: i.qtyManual === true && !autoSpecProblem(i.autoSpec),
     })),
   };
 }
@@ -96,6 +98,7 @@ export function createPrismaScopeStore(db: PrismaClient): ScopeStore {
             scopeId: row.id, kind: i.kind, sortOrder: i.sortOrder, productId: i.productId,
             description: i.description, quantity: i.quantity,
             unitCostCents: BigInt(i.unitCostCents), unitPriceCents: BigInt(i.unitPriceCents), color: i.color, unit: i.unit ?? null,
+            autoSpec: i.auto ? (i.auto as object) : Prisma.DbNull, qtyManual: i.auto ? i.manual === true : false,
           })),
         });
         return tx.scope.findUniqueOrThrow({ where: { id: row.id }, include: { items: true } });

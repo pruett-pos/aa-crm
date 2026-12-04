@@ -59,7 +59,8 @@ export function createPrismaCatalogStore(db: PrismaClient): CatalogStore {
 
     async remove(id: string) {
       if (!UUID.test(id) || !(await db.product.findUnique({ where: { id } }))) throw new CatalogError("not_found");
-      const inUse = (await db.scopeItem.count({ where: { productId: id } })) + (await db.roofingAssemblyLine.count({ where: { productId: id } }));
+      const inUse = (await db.scopeItem.count({ where: { productId: id } })) + (await db.roofingAssemblyLine.count({ where: { productId: id } }))
+        + (await db.scopeTemplateLine.count({ where: { productId: id } }));
       if (inUse > 0) throw new CatalogError("in_use", "A scope or a template still uses this product");
       try {
         await db.product.delete({ where: { id } });

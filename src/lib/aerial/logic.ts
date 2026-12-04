@@ -1,7 +1,7 @@
 import {
   GoogleSolarError, isTransient, type GeocodeResult, type GoogleErrorKind, type GoogleSolarClient, type SolarBuilding,
 } from "../../integrations/google-solar/client.ts";
-import { buildRoofingTiers, type AssemblyLine } from "../estimating/assemblies.ts";
+import { applyTemplate, readyItems, type Template } from "../estimating/templates.ts";
 import type { Measurements } from "../measurements/types.ts";
 import { logError, logInfo } from "../ops/log.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS } from "../rules.ts";
@@ -310,19 +310,23 @@ export type Ballpark = {
 };
 
 /**
- * Good / Better / Best customer prices for this roof from the existing roofing assembly templates and today's price
- * book, through computeScope (so the pricing rules are the same as a real scope of work). Null when the templates
- * can't price anything. Computed when the page opens and never stored: it must not reach a contract or a material order.
+ * Good / Better / Best customer prices for this roof from the company roofing template marked for the ballpark and
+ * today's price book, through computeScope (so the pricing rules are the same as a real scope of work). The aerial waste
+ * setting replaces the waste on template lines that have some. Lines left blank ("enter on site", or a measurement the
+ * aerial estimate has no number for) are left out. Null when there is no such template or it can't price anything.
+ * Computed when the page opens and never stored: it must not reach a job's scope, a contract or a material order.
  */
-export function ballpark(a: { estimate: Priced; settings: AerialSettings; lines: AssemblyLine[]; products: Product[] }): Ballpark | null {
-  if (!(a.estimate.roofAreaSqft > 0)) return null;
+export function ballpark(a: { estimate: Priced; settings: AerialSettings; template: Pick<Template, "tiered" | "lines"> | null; products: Product[] }): Ballpark | null {
+  if (!(a.estimate.roofAreaSqft > 0) || !a.template) return null;
   const wastePct = a.settings.wasteBps / 100;
   const products = a.products.filter((p) => p.active !== false);
-  const { tiers } = buildRoofingTiers({ measurements: aerialMeasurements(a.estimate, a.settings), wastePct, lines: a.lines, products });
+  const { tiers } = applyTemplate(a.template, aerialMeasurements(a.estimate, a.settings), products, { wasteBps: a.settings.wasteBps });
   const priced: Ballpark["tiers"] = [];
   for (const t of tiers) {
+    const items = readyItems(t.items);
+    if (items.length === 0) continue;
     try {
-      const scope = computeScope({ division: "roofing", tier: t.tier, title: t.title, targetMarginBps: SCOPE_DEFAULT_TARGET_MARGIN_BPS, items: t.items }, products, ["roofing"]);
+      const scope = computeScope({ division: "roofing", tier: t.tier, title: t.title, targetMarginBps: SCOPE_DEFAULT_TARGET_MARGIN_BPS, items }, products, ["roofing"]);
       if (scope.saleCents > 0) priced.push({ tier: t.tier, saleCents: scope.saleCents });
     } catch (e) {
       if (!(e instanceof ScopeInputError)) throw e;

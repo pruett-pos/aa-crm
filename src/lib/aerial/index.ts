@@ -1,6 +1,6 @@
 import { getDb } from "../db.ts";
 import { createGoogleSolarClient, googleSolarConfigFromEnv, type GoogleSolarClient } from "../../integrations/google-solar/client.ts";
-import { getAssemblyStore } from "../estimating/index.ts";
+import { getTemplateStore } from "../estimating/index.ts";
 import { getScopeStore } from "../scopes/index.ts";
 import { appointmentSummary, ballpark, fetchEstimateForJob, panelState, type AerialPanelView, type AerialSummary } from "./logic.ts";
 import { createPrismaAerialStore } from "./prisma-store.ts";
@@ -46,7 +46,7 @@ export async function loadAerialPanel(job: AerialJob): Promise<AerialPanelView> 
   if (estimate?.status === "ok" && estimate.roofAreaSqft && estimate.rawAreaSqft && job.divisions.includes("roofing")) {
     prices = ballpark({
       estimate: { roofAreaSqft: estimate.roofAreaSqft, rawAreaSqft: estimate.rawAreaSqft, segments: estimate.segments ?? [], segmentCount: estimate.segmentCount ?? 0 },
-      settings, lines: await getAssemblyStore().list(), products: await getScopeStore().listProducts(),
+      settings, template: await getTemplateStore().ballparkTemplate(), products: await getScopeStore().listProducts(),
     });
   }
   return { propertyId: job.propertyId, state: panelState(estimate, settings.enabled), estimate, ballpark: prices };

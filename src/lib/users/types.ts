@@ -8,11 +8,13 @@ export type AdminUser = {
   createdAt: Date;
   /** Estimators only: true = uses own truck and fuel (10% base commission), false = company truck (8%). */
   ownTruck: boolean;
+  /** Estimators only: monthly sales goal in integer cents, set by an admin. Null = no goal. */
+  monthlyGoalCents: number | null;
   /** Divisions this person runs as Production Manager (division_managers rows). Empty for every other role. */
   divisions: Division[];
 };
 
-export type NewUserData = { fullName: string; email: string; phone: string | null; role: Role; market: Market | null; active: boolean; ownTruck?: boolean };
+export type NewUserData = { fullName: string; email: string; phone: string | null; role: Role; market: Market | null; active: boolean; ownTruck?: boolean; monthlyGoalCents?: number | null };
 export type UserPatch = Partial<NewUserData>;
 
 export type DivisionHolder = { division: Division; userId: string; fullName: string };

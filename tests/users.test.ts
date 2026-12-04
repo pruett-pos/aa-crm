@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ROLES } from "../src/lib/auth/roles.ts";
 import type { AuthUser } from "../src/lib/auth/store.ts";
 import { MemoryUserAdminStore } from "../src/lib/users/memory-store.ts";
-import { UserError, addUser, changeUser, cleanPhone, listUsers, type UserErrorCode } from "../src/lib/users/service.ts";
+import { UserError, addUser, changeUser, cleanPhone, listUsers, GOAL_MAX_CENTS, GOAL_MIN_CENTS, type UserErrorCode } from "../src/lib/users/service.ts";
 
 function setup() {
   const store = new MemoryUserAdminStore();
@@ -191,4 +191,58 @@ test("truck: only estimators have it; leaving the estimator role clears it (audi
   const moved = await changeUser(store, actor, e.id, { role: "csr" });
   assert.equal(moved.ownTruck, false);
   assert.ok(store.audits.some((a) => a.action === "user.truck_changed" && (a.details as { to: boolean }).to === false));
+});
+
+// ---------- monthly sales goal (estimators only, admin-set, shown on the estimator's home screen) ----------
+
+test("goal: an admin sets and clears an estimator's goal; each change is audited with old and new", async () => {
+  const { store, actor } = setup();
+  const e = await addUser(store, actor, { ...base });
+  assert.equal(e.monthlyGoalCents, null, "no goal by default");
+  const set = await changeUser(store, actor, e.id, { monthlyGoalCents: 5_000_000 });
+  assert.equal(set.monthlyGoalCents, 5_000_000);
+  await changeUser(store, actor, e.id, { monthlyGoalCents: null });
+  const rows = store.audits.filter((a) => a.action === "user.goal_changed");
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].details, { from: null, to: 5_000_000 });
+  assert.deepEqual(rows[1].details, { from: 5_000_000, to: null });
+  assert.equal(rows[0].actorId, actor.id);
+  assert.match(rows[0].summary, /no goal to \$50,000 a month/);
+});
+
+test("goal: only an admin can change it; nothing changes and nothing is audited", async () => {
+  const { store, actor } = setup();
+  const e = await addUser(store, actor, { ...base });
+  for (const role of ROLES.filter((r) => r !== "admin")) {
+    assert.equal(await code(changeUser(store, asRole(actor, role), e.id, { monthlyGoalCents: 5_000_000 })), "forbidden", role);
+  }
+  assert.equal((await store.get(e.id))!.monthlyGoalCents, null);
+  assert.equal(store.audits.filter((a) => a.action === "user.goal_changed").length, 0);
+});
+
+test("goal: must be a sensible whole number of cents", async () => {
+  const { store, actor } = setup();
+  const e = await addUser(store, actor, { ...base });
+  for (const bad of [0, -100, GOAL_MIN_CENTS - 1, GOAL_MAX_CENTS + 1, 1234.5, Number.NaN]) {
+    assert.equal(await code(changeUser(store, actor, e.id, { monthlyGoalCents: bad })), "invalid_goal", String(bad));
+  }
+  assert.equal(await code(changeUser(store, actor, e.id, { monthlyGoalCents: GOAL_MIN_CENTS })), "ok");
+  assert.equal(await code(changeUser(store, actor, e.id, { monthlyGoalCents: GOAL_MAX_CENTS })), "ok");
+});
+
+test("goal: only estimators have one; setting the same value writes no audit row; leaving the role clears it", async () => {
+  const { store, actor } = setup();
+  const csr = await addUser(store, actor, { ...base, email: "c@x.com", role: "csr" });
+  assert.equal(await code(changeUser(store, actor, csr.id, { monthlyGoalCents: 5_000_000 })), "not_an_estimator");
+  assert.equal(await code(changeUser(store, actor, csr.id, { monthlyGoalCents: null })), "ok", "clearing is always allowed");
+
+  const e = await addUser(store, actor, { ...base });
+  await changeUser(store, actor, e.id, { monthlyGoalCents: 5_000_000 });
+  await changeUser(store, actor, e.id, { monthlyGoalCents: 5_000_000 });
+  assert.equal(store.audits.filter((a) => a.action === "user.goal_changed").length, 1);
+
+  const moved = await changeUser(store, actor, e.id, { role: "csr" });
+  assert.equal(moved.monthlyGoalCents, null);
+  const last = store.audits.filter((a) => a.action === "user.goal_changed").at(-1)!;
+  assert.deepEqual(last.details, { from: 5_000_000, to: null });
 });

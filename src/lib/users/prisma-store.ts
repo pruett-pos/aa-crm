@@ -6,7 +6,7 @@ import { UserError } from "./service.ts";
 import type { AdminUser, DivisionHolder, NewUserData, UserAdminStore, UserPatch } from "./types.ts";
 
 type Row = {
-  id: string; fullName: string; email: string; phone: string | null; role: AdminUser["role"]; market: Market | null; active: boolean; createdAt: Date; ownTruck: boolean;
+  id: string; fullName: string; email: string; phone: string | null; role: AdminUser["role"]; market: Market | null; active: boolean; createdAt: Date; ownTruck: boolean; monthlyGoalCents: bigint | null;
 };
 const UUID = /^[0-9a-f-]{36}$/i;
 const codeOf = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
@@ -14,7 +14,7 @@ const codeOf = (e: unknown) => (e && typeof e === "object" && "code" in e ? Stri
 export function createPrismaUserAdminStore(db: PrismaClient): UserAdminStore {
   const withDivisions = async (rows: Row[]): Promise<AdminUser[]> => {
     const managers = await db.divisionManager.findMany({ where: { userId: { in: rows.map((r) => r.id) } } });
-    return rows.map((r) => ({ ...r, divisions: managers.filter((m) => m.userId === r.id).map((m) => m.division as Division) }));
+    return rows.map((r) => ({ ...r, monthlyGoalCents: r.monthlyGoalCents === null ? null : Number(r.monthlyGoalCents), divisions: managers.filter((m) => m.userId === r.id).map((m) => m.division as Division) }));
   };
   const auditData = (actorless: AuditEntry, entityId: string) => ({
     action: actorless.action, entityType: actorless.entityType, entityId: actorless.entityId ?? entityId,

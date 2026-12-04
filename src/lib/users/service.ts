@@ -11,7 +11,7 @@ import type { AdminUser, NewUserData, UserAdminStore, UserPatch } from "./types.
 export type UserErrorCode =
   | "forbidden" | "not_found" | "invalid_name" | "invalid_email" | "invalid_phone" | "invalid_role" | "invalid_market"
   | "invalid_division" | "market_required" | "duplicate_email" | "division_taken" | "cannot_change_own_role"
-  | "cannot_deactivate_self" | "cannot_change_own_email" | "not_a_manager" | "not_an_estimator";
+  | "cannot_deactivate_self" | "cannot_change_own_email" | "not_a_manager" | "not_an_estimator" | "invalid_goal";
 
 export class UserError extends Error {
   code: UserErrorCode;
@@ -77,6 +77,15 @@ async function assertDivisionsFree(store: UserAdminStore, market: Market, divisi
   }
 }
 
+/** A monthly goal is a whole number of cents, at least $1,000 and at most $10,000,000 a month. */
+export const GOAL_MIN_CENTS = 100_000;
+export const GOAL_MAX_CENTS = 1_000_000_000;
+function cleanGoal(v: number | null): number | null {
+  if (v === null) return null;
+  if (!Number.isSafeInteger(v) || v < GOAL_MIN_CENTS || v > GOAL_MAX_CENTS) throw new UserError("invalid_goal", "Enter a goal between $1,000 and $10,000,000 a month");
+  return v;
+}
+
 const who = (u: { fullName: string; email: string }) => `${u.fullName} (${u.email})`;
 
 export type NewUserInput = { fullName: string; email: string; phone?: string | null; role: string; market?: string | null; divisions?: string[]; active?: boolean; ownTruck?: boolean };
@@ -105,6 +114,8 @@ export async function addUser(store: UserAdminStore, actor: AuthUser, input: New
 export type UserChange = {
   fullName?: string; email?: string; phone?: string | null; role?: string; market?: string | null; divisions?: string[]; active?: boolean;
   ownTruck?: boolean;
+  /** Cents, or null to clear. Estimators only. */
+  monthlyGoalCents?: number | null;
 };
 
 /** Changes one person. Admin only. An admin cannot change their own role, deactivate themselves, or change their own email. */
@@ -159,6 +170,15 @@ export async function changeUser(store: UserAdminStore, actor: AuthUser, id: str
   }
   // Leaving the estimator role clears the truck setting, so a stale "own truck" cannot silently apply if they become an estimator again.
   if (role !== "estimator" && before.ownTruck && patch.ownTruck === undefined) patch.ownTruck = false;
+  if (change.monthlyGoalCents !== undefined) {
+    const v = cleanGoal(change.monthlyGoalCents);
+    if (v !== before.monthlyGoalCents) {
+      if (v !== null && role !== "estimator") throw new UserError("not_an_estimator", "Only an estimator has a sales goal");
+      patch.monthlyGoalCents = v;
+    }
+  }
+  // Leaving the estimator role clears the goal.
+  if (role !== "estimator" && before.monthlyGoalCents !== null && patch.monthlyGoalCents === undefined) patch.monthlyGoalCents = null;
   const active = patch.active ?? before.active;
   const market = patch.market !== undefined ? patch.market : before.market;
 
@@ -204,6 +224,14 @@ export async function changeUser(store: UserAdminStore, actor: AuthUser, id: str
       ...base, action: "user.truck_changed",
       summary: `Changed ${who(before)} from ${label(before.ownTruck)} to ${label(patch.ownTruck)}. Applies to commission on payments collected from now on; earlier entries are not recalculated.`,
       details: { from: before.ownTruck, to: patch.ownTruck },
+    });
+  }
+  if (patch.monthlyGoalCents !== undefined) {
+    const label = (c: number | null) => (c === null ? "no goal" : `$${(c / 100).toLocaleString("en-US")} a month`);
+    audits.push({
+      ...base, action: "user.goal_changed",
+      summary: `Changed sales goal for ${who(before)} from ${label(before.monthlyGoalCents)} to ${label(patch.monthlyGoalCents)}`,
+      details: { from: before.monthlyGoalCents, to: patch.monthlyGoalCents },
     });
   }
   if (divisionChange) {

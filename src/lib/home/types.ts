@@ -24,6 +24,7 @@ export type ActivityRow = JobRef & { lastActivityAt: Date };
 /** A job in a stage where a Production Manager may have something to do; the service keeps the ones whose next step is theirs. */
 export type PmCandidateRow = JobRef & { since: Date };
 export type CompanyCamErrorRow = JobRef & { error: string | null };
+export type HoverErrorRow = JobRef & { error: string | null };
 export type PruettRun = { status: string; startedAt: Date; error: string | null; warning: string | null } | null;
 
 export type AttentionData = {
@@ -36,6 +37,7 @@ export type AttentionData = {
   reviewQueueCount?: number;
   pruett?: PruettRun;
   companycamErrors?: CompanyCamErrorRow[];
+  hoverErrors?: HoverErrorRow[];
 };
 
 export type AppointmentRow = JobRef & { appointmentAt: Date; phone: string | null; estimatorName: string | null };
@@ -57,6 +59,7 @@ export interface HomeStore {
   reviewQueueCount(): Promise<number>;
   latestPruettRun(): Promise<PruettRun>;
   companycamErrorJobs(): Promise<CompanyCamErrorRow[]>;
+  hoverErrorJobs(): Promise<HoverErrorRow[]>;
   // Estimator and CSR
   /** Appointments within about a day and a half of `around`; the caller picks out the company-time day. */
   appointmentsNear(around: Date, estimatorId: string | null): Promise<AppointmentRow[]>;

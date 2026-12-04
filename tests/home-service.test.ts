@@ -28,6 +28,7 @@ function setup(factList: JobOverviewData[] = [], pmDivs: ("roofing" | "siding")[
     reviewQueueCount: rec("reviewQueueCount", 2),
     latestPruettRun: rec("latestPruettRun", null),
     companycamErrorJobs: rec("companycamErrorJobs", []),
+    hoverErrorJobs: rec("hoverErrorJobs", []),
     appointmentsNear: async (_a, id) => { calls.push(`appointmentsNear:${id ?? "all"}`); return [{ ...ref(5, { stage: "appointment_set" }), appointmentAt: new Date("2026-12-02T15:00:00Z"), phone: "417", estimatorName: "E" }]; },
     openJobsForEstimator: rec("openJobsForEstimator", [{ ...ref(2), createdAt: NOW }, { ...ref(9, { stage: "paid_in_full" }), createdAt: NOW }]),
     wonByEstimator: rec("wonByEstimator", [{ jobId: "j2", contractCents: 1_000_000, wonAt: new Date("2026-12-01T18:00:00Z") }]),

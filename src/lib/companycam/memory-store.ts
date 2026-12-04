@@ -7,7 +7,7 @@ export class MemoryCompanyCamStore implements CompanyCamStore {
   add(over: Partial<CcJob> = {}): CcJob {
     const n = this.jobs.length + 1;
     const job: CcJob = {
-      id: `j${n}`, jobNumber: n, stage: "new_lead", needsReview: false, firstName: "Dana", lastName: "Miller",
+      id: `j${n}`, jobNumber: n, stage: "new_lead", needsReview: false, firstName: "Dana", lastName: "Miller", phone: "417-555-0100", email: "dana@example.com",
       street: "100 Example Rd", city: "West Plains", state: "MO", zip: "65775", divisions: ["roofing"], estimatorId: "est1",
       status: "none", projectId: null, projectUrl: null, linkMethod: null, attempts: 0, nextAttemptAt: null, error: null, ...over,
     };

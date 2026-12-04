@@ -115,12 +115,12 @@ test("a new job gets a project: created with the name, address and contact, then
   assert.deepEqual({ ...created, name: undefined, primary_contact: undefined }, {
     street_address_1: "100 Example Rd", city: "West Plains", state: "MO", postal_code: "65775", country: "US", name: undefined, primary_contact: undefined,
   });
-  assert.deepEqual(created.primary_contact, { name: "Dana Miller" });
+  assert.deepEqual(created.primary_contact, { name: "Dana Miller", email: "dana@example.com", phone_number: "417-555-0100" });
   const saved = store.jobs[0];
   assert.deepEqual([saved.status, saved.linkMethod, saved.attempts, saved.error], ["linked", "created", 0, null]);
   assert.match(saved.projectUrl ?? "", /app\.companycam\.com\/projects\//);
-  // only name and address went out: no phone, email, price or margin
-  assert.ok(!/phone|email|price|margin|cents/i.test(JSON.stringify(created)));
+  // the customer goes in as the primary contact; never a price, margin or cents
+  assert.ok(!/price|margin|cents/i.test(JSON.stringify(created)));
 });
 
 test("calling it again does nothing: already linked, no requests", async () => {

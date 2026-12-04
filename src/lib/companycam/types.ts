@@ -10,6 +10,8 @@ export type CcJob = {
   needsReview: boolean;
   firstName: string;
   lastName: string;
+  phone: string | null;
+  email: string | null;
   street: string;
   city: string;
   state: string;

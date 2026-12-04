@@ -35,7 +35,7 @@ export function createPrismaMeasurementStore(db: PrismaClient): MeasurementStore
       if (!j) return null;
       return {
         id: j.id, jobNumber: j.jobNumber, stage: j.stage as JobStageOrClosed, estimatorId: j.estimatorId, divisions: j.divisions as Division[],
-        street: j.property.street, city: j.property.city, zip: j.property.zip,
+        street: j.property.street, city: j.property.city, zip: j.property.zip, hoverJobId: j.hoverJobId,
       };
     },
     async pmDivisions(userId) {

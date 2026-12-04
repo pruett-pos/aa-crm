@@ -1,6 +1,6 @@
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import type { JobRef, JobType } from "../home/types.ts";
-import type { CompanyCamFailRow, DepreciationQueueRow, OwedRow, PruettFail, QueueStore, QuickBooksEvent, ReadyRow } from "./types.ts";
+import type { CompanyCamFailRow, HoverFailRow, DepreciationQueueRow, OwedRow, PruettFail, QueueStore, QuickBooksEvent, ReadyRow } from "./types.ts";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const num = (v: bigint | number | null | undefined) => Number(v ?? 0);
@@ -63,6 +63,15 @@ export function createPrismaQueueStore(db: PrismaClient): QueueStore {
                j.companycam_error AS error
         FROM jobs j JOIN properties p ON p.id = j.property_id JOIN customers c ON c.id = p.customer_id
         WHERE j.companycam_status = 'error' AND j.stage::text <> ALL(${CLOSED}) ORDER BY j.job_number LIMIT 200`;
+      return rows.map((r) => ({ ...toRef(r), error: r.error }));
+    },
+
+    async hoverFailures(): Promise<HoverFailRow[]> {
+      const rows = await db.$queryRaw<(RefRow & { error: string | null })[]>`
+        SELECT j.id AS job_id, j.job_number, j.stage::text AS stage, j.job_type::text AS job_type, p.street, p.city, c.first_name, c.last_name,
+               j.hover_error AS error
+        FROM jobs j JOIN properties p ON p.id = j.property_id JOIN customers c ON c.id = p.customer_id
+        WHERE j.hover_status = 'error' AND j.stage::text <> ALL(${CLOSED}) ORDER BY j.job_number LIMIT 200`;
       return rows.map((r) => ({ ...toRef(r), error: r.error }));
     },
 

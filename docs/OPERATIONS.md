@@ -135,6 +135,7 @@ it uses (above), plus `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM` and `ALERT_
 |---|---|---|---|
 | `cron-pruett` | `npm run cron:pruett` | `0 7,8 * * *` (07:00 and 08:00 UTC; the script runs only the one that is 2 am Central, so it is right in summer and winter) | `DATABASE_URL`, `PRUETT_FEED_URL`, `PRUETT_FEED_KEY`, `PRUETT_PRICE_LEVEL` (optional, default Builder), `ALERT_EMAILS`, `RESEND_API_KEY`, `EMAIL_FROM` |
 | `cron-companycam` | `npm run cron:companycam` | `*/30 * * * *` | `COMPANYCAM_ACCESS_TOKEN` |
+| `cron-hover` | `npm run cron:hover` | `*/30 * * * *` | the Hover connection variables (same as the app). Retries Hover jobs for booked roofing jobs; creates only free capture-only jobs, never orders a deliverable |
 
 `scripts/run-cron.ts` runs the job and watches it. The run **fails** (non-zero exit, shown red in Railway) and **emails
 `ALERT_EMAILS`** when the job exits non-zero, crashes, cannot start, or runs longer than 30 minutes. The email says which job,

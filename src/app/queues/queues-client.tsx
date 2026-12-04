@@ -22,10 +22,11 @@ function RowAction({ item }: { item: QueueItem }) {
       router.refresh();
     } catch { setError(failed); } finally { setBusy(false); }
   }
-  if (a.kind === "retryCompanyCam") {
+  if (a.kind === "retryCompanyCam" || a.kind === "retryHover") {
+    const vendor = a.kind === "retryHover" ? "hover" : "companycam";
     return (
       <div className="queue-actions">
-        <button type="button" disabled={busy} onClick={() => post(`/api/jobs/${a.jobId}/companycam`, { action: "retry" }, en.queues.retry.failed)}>
+        <button type="button" disabled={busy} onClick={() => post(`/api/jobs/${a.jobId}/${vendor}`, { action: "retry" }, en.queues.retry.failed)}>
           {busy ? en.queues.retry.working : en.queues.retry.button}
         </button>
         {error && <span role="alert" className="error">{error}</span>}

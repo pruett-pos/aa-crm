@@ -18,7 +18,7 @@ const ready = (n: number, over: Partial<ReadyRow> = {}): ReadyRow => ({
 });
 const owed = (n: number, dueOn: string, over: Partial<OwedRow> = {}): OwedRow => ({ ...ref(n, { stage: "invoiced" }), invoiceNumber: n, dueOn, contractCents: 1_000_000, collectedCents: 400_000, ...over });
 const depr = (n: number, sinceDays: number, over: Partial<DepreciationQueueRow> = {}): DepreciationQueueRow => ({ ...ref(n, { stage: "depreciation_pending" }), since: ago(sinceDays), lastFollowUp: null, ...over });
-const empty: QueueData = { ready: [], owed: [], depreciation: [], companycam: [], pruett: null, quickbooks: [] };
+const empty: QueueData = { ready: [], owed: [], depreciation: [], companycam: [], hover: [], pruett: null, quickbooks: [] };
 const q = (data: Partial<QueueData>, key: string, page = 0) => selectQueues({ ...empty, ...data }, NOW, page).find((x) => x.key === key)!;
 
 test("ready to invoice: finished, signed, no invoice, in closeout only", () => {

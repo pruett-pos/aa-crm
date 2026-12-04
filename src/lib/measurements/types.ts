@@ -48,6 +48,8 @@ export type MeasurementJob = {
   street: string;
   city: string;
   zip: string;
+  /** The Hover job linked to this CRM job, when there is one. */
+  hoverJobId?: string | null;
 };
 
 export interface MeasurementStore {

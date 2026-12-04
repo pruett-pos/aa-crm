@@ -14,10 +14,10 @@ export async function loadQueues(
 ): Promise<Queue[]> {
   if (!canSeeQueues(user.role)) throw new QueueError("forbidden");
   const { queues: q } = deps;
-  const [ready, owed, depreciation, companycam, pruett, quickbooks] = await Promise.all([
-    q.readyCandidates(), q.invoicedWithBalance(), q.depreciationQueue(), q.companycamFailures(), q.latestPruettFailure(), q.quickbooksErrors(),
+  const [ready, owed, depreciation, companycam, hover, pruett, quickbooks] = await Promise.all([
+    q.readyCandidates(), q.invoicedWithBalance(), q.depreciationQueue(), q.companycamFailures(), q.hoverFailures(), q.latestPruettFailure(), q.quickbooksErrors(),
   ]);
-  const queues = selectQueues({ ready, owed, depreciation, companycam, pruett, quickbooks }, now, page);
+  const queues = selectQueues({ ready, owed, depreciation, companycam, hover, pruett, quickbooks }, now, page);
   const facts = await deps.overview.getOverviews(listedQueueJobIds(queues));
   return attachQueueNextSteps(queues, { id: user.id, role: user.role }, facts);
 }

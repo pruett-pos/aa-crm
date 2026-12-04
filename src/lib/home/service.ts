@@ -49,10 +49,10 @@ export async function loadHome(deps: HomeDeps, user: Pick<AuthUser, "id" | "role
         Object.assign(data, { deposits, invoices, depreciation, activity });
       }
       if (user.role === "admin") {
-        const [contractDrafts, reviewQueueCount, pruett, companycamErrors] = await Promise.all([
-          home.contractDrafts(), home.reviewQueueCount(), home.latestPruettRun(), home.companycamErrorJobs(),
+        const [contractDrafts, reviewQueueCount, pruett, companycamErrors, hoverErrors] = await Promise.all([
+          home.contractDrafts(), home.reviewQueueCount(), home.latestPruettRun(), home.companycamErrorJobs(), home.hoverErrorJobs(),
         ]);
-        Object.assign(data, { contractDrafts, reviewQueueCount, pruett, companycamErrors });
+        Object.assign(data, { contractDrafts, reviewQueueCount, pruett, companycamErrors, hoverErrors });
       }
       if (pm) {
         const [activity, candidates] = await Promise.all([

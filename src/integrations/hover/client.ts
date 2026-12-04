@@ -25,6 +25,8 @@ export class HoverError extends Error {
 
 export type HoverJob = {
   id: string;
+  /** The page for this job on hover.to when Hover gave one (the 3D link in the create reply, or a model's design-studio url). */
+  webUrl?: string | null;
   name: string | null;
   /** completed, draft or failed */
   state: string;
@@ -63,20 +65,26 @@ export function createHoverClient(cfg: HoverConfig) {
   const timeoutMs = cfg.timeoutMs ?? 15_000;
   const log: IntegrationLog = async (e) => { try { await cfg.log?.(e); } catch { /* logging never changes the outcome */ } };
 
-  async function get(path: string, query: Record<string, string | number> = {}, retried = false): Promise<any> {
+  type Req = { method: "GET" | "POST"; path: string; query?: Record<string, string | number>; form?: Record<string, string> };
+
+  async function request(r: Req, retried = false): Promise<any> {
+    const query = r.query ?? {};
     const qs = Object.keys(query).length ? `?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString()}` : "";
-    // The log records the endpoint only: no token, no search text (which can be an address), no ids.
-    const endpoint = `GET ${path.replace(/\/models\/[^/]+/, "/models/:id")}`;
+    // The log records the endpoint only: no token, no search text (which can be an address), no ids, no form fields (names, phones, emails).
+    const endpoint = `${r.method} ${r.path.replace(/\/models\/[^/]+/, "/models/:id").replace(/\/jobs\/[^/]+/, "/jobs/:id")}`;
     let res: Response;
     try {
       const token = await cfg.getAccessToken(retried);
-      res = await withTimeout(timeoutMs, (signal) => doFetch(`${base}${path}${qs}`, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal }));
+      const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+      let body: FormData | undefined;
+      if (r.form) { body = new FormData(); for (const [k, v] of Object.entries(r.form)) body.append(k, v); }
+      res = await withTimeout(timeoutMs, (signal) => doFetch(`${base}${r.path}${qs}`, { method: r.method, headers, body, signal }));
     } catch (e) {
       if (e instanceof HoverError) { await log({ status: "error", payload: { endpoint }, error: e.kind }); throw e; }
       await log({ status: "error", payload: { endpoint }, error: "network" });
       throw new HoverError("network", "Could not reach Hover");
     }
-    if (res.status === 401 && !retried) return get(path, query, true);       // the token may have just been rotated: try once with a fresh one
+    if (res.status === 401 && !retried) return request(r, true);       // the token may have just been rotated: try once with a fresh one
     if (!res.ok) {
       const retry = Number(res.headers.get("retry-after"));
       const kind: HoverErrorKind = res.status === 401 || res.status === 403 ? "auth" : res.status === 404 ? "not_found" : res.status === 429 ? "rate_limited" : res.status >= 500 ? "server" : "bad_request";
@@ -92,6 +100,7 @@ export function createHoverClient(cfg: HoverConfig) {
       throw new HoverError("server", "Unexpected response from Hover");
     }
   }
+  const get = (path: string, query: Record<string, string | number> = {}) => request({ method: "GET", path, query });
 
   return {
     /** Jobs whose name, address or user match (Hover needs at least 3 characters). One page of up to `per` jobs. */
@@ -102,11 +111,40 @@ export function createHoverClient(cfg: HoverConfig) {
       return (Array.isArray(j?.results) ? j.results : []).map(normalizeJob);
     },
 
+    /** One job by id (state, models, address). */
+    async getJob(jobId: string): Promise<HoverJob> {
+      return normalizeJob(await get(`/api/v3/jobs/${encodeURIComponent(jobId)}`));
+    },
+
+    /**
+     * Make a shell job in Hover for the estimator to capture on site (POST /api/v1/jobs, "Create a Job"). It sends no invite to anyone.
+     * The deliverable is ALWAYS Capture Only (7): Hover charges when a Roof Only or Complete deliverable is ordered, never for a
+     * capture-only shell, and this client has no way to order one. `suppress_email` keeps Hover from emailing the homeowner.
+     */
+    async createJob(a: { name: string; assignTo: { email: string } | { userId: string }; externalId: string; customer: { name: string; email: string | null; phone: string | null }; address: { street: string; city: string; state: string; postalCode: string } }): Promise<HoverJob> {
+      const form: Record<string, string> = {
+        "job[name]": a.name, "job[deliverable_id]": String(CAPTURE_ONLY_DELIVERABLE_ID), "job[external_identifier]": a.externalId, "job[suppress_email]": "true",
+        "job[customer_name]": a.customer.name, "job[location_line_1]": a.address.street, "job[location_city]": a.address.city,
+        "job[location_region]": a.address.state, "job[location_postal_code]": a.address.postalCode, "job[location_country]": "US",
+      };
+      if (a.customer.email) form["job[customer_email]"] = a.customer.email;
+      if (a.customer.phone) form["job[customer_phone]"] = a.customer.phone;
+      if ("email" in a.assignTo) form.current_user_email = a.assignTo.email; else form.current_user_id = a.assignTo.userId;
+      const j = await request({ method: "POST", path: "/api/v1/jobs", form });
+      const job = j?.job ?? j;
+      const out = normalizeJob({ ...job, reconstruction_state: job?.state ?? job?.reconstruction_state, address: job?.address ?? { location_line_1: job?.location_line_1, city: job?.location_city, region: job?.location_region, postal_code: job?.location_postal_code } });
+      const web = job?.machete_blob?.OptInFeature?.designProUrl;
+      return { ...out, webUrl: typeof web === "string" && web.startsWith("https://") ? web : null };
+    },
+
     /** The full measurements JSON for a model, as Hover sends it. Parsing and checking happen in src/lib/measurements. */
     async getMeasurements(modelId: string): Promise<unknown> {
       return get(`/api/v3/models/${encodeURIComponent(modelId)}/artifacts/measurements.json`, { version: "full_json" });
     },
   };
 }
+
+/** Hover deliverable 7: "Capture Only, Photos Only". Ordering a paid deliverable (2 or 3) is the estimator's choice in the Hover app. */
+export const CAPTURE_ONLY_DELIVERABLE_ID = 7;
 
 export type HoverClient = ReturnType<typeof createHoverClient>;

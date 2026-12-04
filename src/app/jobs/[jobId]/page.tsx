@@ -18,6 +18,11 @@ import { ProductionError } from "@/lib/production/logic.ts";
 import { getWorkOrderStore } from "@/lib/workorders/index.ts";
 import { getAerialStore } from "@/lib/aerial/index.ts";
 import { AerialPanel } from "./aerial-panel.tsx";
+import { getHoverLinkStore } from "@/lib/hover/index.ts";
+import { getCompanyCamStore } from "@/lib/companycam/index.ts";
+import { canManageProject } from "@/lib/companycam/logic.ts";
+import { companyCamLinks, hoverLinks } from "@/lib/links/open.ts";
+import { OpenLinksButtons } from "./open-links.tsx";
 import { AdvanceButton } from "./advance-button.tsx";
 import { JobTypeButtons } from "./job-type-buttons.tsx";
 
@@ -51,6 +56,9 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
 
   const mine = job.trades;
   const aerialJob = await getAerialStore().getJob(jobId);
+  // "Open in Hover" / "Open in CompanyCam" for admin and the job's own estimator.
+  const canOpenLinks = canManageProject({ id: user.id, role: user.role }, { estimatorId: job.estimatorId });
+  const [hoverJob, ccJob] = canOpenLinks ? await Promise.all([getHoverLinkStore().getJob(jobId), getCompanyCamStore().getJob(jobId)]) : [null, null];
   const next = nextStep({ stage: job.stage, user: { id: user.id, role: user.role }, facts: job, pmDivisions });
   const fullAddress = `${job.address.street}, ${job.address.city}, ${job.address.state} ${job.address.zip}`;
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress)}`;
@@ -85,6 +93,14 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
 
       {canPresent && (
         <p className="noprint"><Link className="button big" href={`/jobs/${job.id}/present`}>{en.present.openButton}</Link></p>
+      )}
+
+      {canOpenLinks && (
+        <OpenLinksButtons
+          jobId={job.id}
+          hover={{ links: hoverJob?.status === "linked" && hoverJob.hoverJobId ? hoverLinks(hoverJob.hoverJobId, hoverJob.webUrl) : null, failed: hoverJob?.status === "error" }}
+          companycam={{ links: ccJob?.status === "linked" && ccJob.projectId ? companyCamLinks(ccJob.projectId, ccJob.projectUrl) : null, failed: ccJob?.status === "error" }}
+        />
       )}
 
       {["admin", "estimator", "production_manager"].includes(user.role) && <TakePhoto jobId={job.id} />}

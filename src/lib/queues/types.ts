@@ -17,6 +17,7 @@ export type OwedRow = JobRef & { invoiceNumber: number; dueOn: string; contractC
 export type FollowUp = { at: Date; byName: string | null; note: string };
 export type DepreciationQueueRow = JobRef & { since: Date; lastFollowUp: FollowUp | null };
 export type CompanyCamFailRow = JobRef & { error: string | null };
+export type HoverFailRow = JobRef & { error: string | null };
 export type PruettFail = { startedAt: Date; error: string | null } | null;
 export type QuickBooksEvent = { id: string; at: Date; error: string | null };
 
@@ -25,6 +26,7 @@ export type QueueData = {
   owed: OwedRow[];
   depreciation: DepreciationQueueRow[];
   companycam: CompanyCamFailRow[];
+  hover: HoverFailRow[];
   pruett: PruettFail;
   quickbooks: QuickBooksEvent[];
 };
@@ -34,6 +36,7 @@ export interface QueueStore {
   invoicedWithBalance(): Promise<OwedRow[]>;
   depreciationQueue(): Promise<DepreciationQueueRow[]>;
   companycamFailures(): Promise<CompanyCamFailRow[]>;
+  hoverFailures(): Promise<HoverFailRow[]>;
   latestPruettFailure(): Promise<PruettFail>;
   quickbooksErrors(): Promise<QuickBooksEvent[]>;
   /** Job stage, or null when there is no such job. */

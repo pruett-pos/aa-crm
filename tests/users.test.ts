@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ROLES } from "../src/lib/auth/roles.ts";
 import type { AuthUser } from "../src/lib/auth/store.ts";
 import { MemoryUserAdminStore } from "../src/lib/users/memory-store.ts";
-import { UserError, addUser, changeUser, cleanPhone, listUsers, GOAL_MAX_CENTS, GOAL_MIN_CENTS, type UserErrorCode } from "../src/lib/users/service.ts";
+import { UserError, addUser, changeUser, cleanPhone, inviteUser, INVITE_ERROR_TEXT, listUsers, GOAL_MAX_CENTS, GOAL_MIN_CENTS, type UserErrorCode } from "../src/lib/users/service.ts";
 
 function setup() {
   const store = new MemoryUserAdminStore();
@@ -245,4 +245,68 @@ test("goal: only estimators have one; setting the same value writes no audit row
   assert.equal(moved.monthlyGoalCents, null);
   const last = store.audits.filter((a) => a.action === "user.goal_changed").at(-1)!;
   assert.deepEqual(last.details, { from: 5_000_000, to: null });
+});
+
+// ---- invite email ----
+import { inviteEmailText } from "../src/integrations/resend/index.ts";
+const NOW = new Date("2026-12-04T15:00:00Z");
+const sender = (fail = false) => {
+  const sent: { to: string; name: string; loginUrl: string }[] = [];
+  return { sent, deps: { loginUrl: "https://crm.aaqualityroofing.com/login", now: () => NOW, send: async (a: { to: string; name: string; loginUrl: string }) => { if (fail) throw new Error("Resend failed: domain not verified (secret detail)"); sent.push(a); } } };
+};
+
+test("inviting emails the login link, records the time and audits it", async () => {
+  const { store, actor } = setup();
+  const pat = await addUser(store, actor, base);
+  const s = sender();
+  const r = await inviteUser(store, actor, pat.id, s.deps);
+  assert.equal(r.sent, true);
+  assert.deepEqual(s.sent, [{ to: "pat@x.com", name: "Pat Smith", loginUrl: "https://crm.aaqualityroofing.com/login" }]);
+  assert.equal(r.user.inviteSentAt?.toISOString(), NOW.toISOString());
+  assert.equal(r.user.inviteError, null);
+  assert.equal(store.audits.at(-1)!.action, "user.invite_sent");
+  assert.equal(store.audits.at(-1)!.actorId, actor.id);
+});
+
+test("a failed email never loses the user: a fixed error is saved (not the provider's text) and audited", async () => {
+  const { store, actor } = setup();
+  const pat = await addUser(store, actor, base);
+  const r = await inviteUser(store, actor, pat.id, sender(true).deps);
+  assert.equal(r.sent, false);
+  assert.equal(r.user.inviteError, INVITE_ERROR_TEXT);
+  assert.ok(!JSON.stringify(store.audits).includes("secret detail") && !JSON.stringify(r.user).includes("secret detail"));
+  assert.equal(r.user.inviteSentAt, null);
+  assert.equal(store.audits.at(-1)!.action, "user.invite_failed");
+  assert.ok(store.users.some((u) => u.email === "pat@x.com"), "the user still exists");
+});
+
+test("resending after a failure clears the error", async () => {
+  const { store, actor } = setup();
+  const pat = await addUser(store, actor, base);
+  await inviteUser(store, actor, pat.id, sender(true).deps);
+  const r = await inviteUser(store, actor, pat.id, sender().deps);
+  assert.equal(r.user.inviteError, null);
+  assert.ok(r.user.inviteSentAt);
+});
+
+test("only an active admin can invite; the person must exist and be active", async () => {
+  const { store, actor } = setup();
+  const pat = await addUser(store, actor, base);
+  for (const role of ROLES) {
+    const s = sender();
+    assert.equal(await code(inviteUser(store, asRole(actor, role), pat.id, s.deps)), role === "admin" ? "ok" : "forbidden", role);
+    if (role !== "admin") assert.equal(s.sent.length, 0, `no email for ${role}`);
+  }
+  assert.equal(await code(inviteUser(store, actor, "nobody", sender().deps)), "not_found");
+  await changeUser(store, actor, pat.id, { active: false });
+  const s = sender();
+  assert.equal(await code(inviteUser(store, actor, pat.id, s.deps)), "user_inactive");
+  assert.equal(s.sent.length, 0);
+});
+
+test("the welcome email names the login page and both ways in, and carries no token", () => {
+  const t = inviteEmailText("Pat Smith", "https://crm.aaqualityroofing.com/login");
+  assert.ok(t.includes("https://crm.aaqualityroofing.com/login"));
+  assert.ok(t.includes("Sign in with Google") && t.includes("Email me a sign-in link"));
+  assert.ok(!t.includes("token") && !t.includes("confirm?"));
 });

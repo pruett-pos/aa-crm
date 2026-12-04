@@ -337,3 +337,6 @@ outstanding depreciation, AR aging, commissions owed.
   - **Audit:** `auth.login_google`, `auth.login_link` (email link) and `auth.google_refused` (reason: no such user, account turned off, or email not verified; no tokens).
   - **Caveat:** the redirect URI is built from `APP_URL`, and Google only accepts the registered `https://crm.aaqualityroofing.com/...` address, so `APP_URL` must be the crm domain for Google sign-in to work (it can still be the railway.app address while the domain is pending; then use the email link).
   - Not verified against live Google (no credentials here); tested with a fake Google (signed test tokens and keys). The first real sign-in is the check.
+- 2026-12 (invite email; migration 026):
+  - Adding an active user (or "Resend invite" on the Users screen) emails them a welcome with `{APP_URL}/login` and the two ways in: "Sign in with Google" or "Email me a sign-in link". The email carries no sign-in token. Admin only; the person must exist and be active.
+  - The result is saved on the user (`invite_sent_at`, or `invite_error` = the fixed text "The email could not be sent", never the email provider's message) in the same transaction as an audit entry (`user.invite_sent` / `user.invite_failed`) and shown on the Users screen as "Invite sent <date>" or the error. A failed email never stops a user from being added.

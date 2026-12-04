@@ -13,7 +13,7 @@ export class MemoryUserAdminStore implements UserAdminStore {
   private n = 0;
 
   seed(u: Partial<AdminUser> & { fullName: string; email: string; role: AdminUser["role"] }): AdminUser {
-    const user: AdminUser = { id: `u${++this.n}`, phone: null, market: null, active: true, createdAt: new Date(), ownTruck: false, monthlyGoalCents: null, divisions: [], ...u };
+    const user: AdminUser = { id: `u${++this.n}`, phone: null, market: null, active: true, createdAt: new Date(), ownTruck: false, monthlyGoalCents: null, divisions: [], inviteSentAt: null, inviteError: null, ...u };
     this.users.push(user);
     for (const d of user.divisions) this.managers.push({ division: d, market: user.market as Market, userId: user.id });
     return user;
@@ -34,6 +34,12 @@ export class MemoryUserAdminStore implements UserAdminStore {
     for (const d of divisions) this.managers.push({ division: d, market: data.market as Market, userId: user.id });
     for (const a of audits) this.audits.push({ ...a, entityId: user.id, at: new Date(), actorId: actor.id });
     return this.view(user);
+  }
+  async recordInvite(id: string, result: { ok: true; at: Date } | { ok: false }, audit: AuditEntry, actor: AuditActor) {
+    const u = this.users.find((x) => x.id === id)!;
+    if (result.ok) { u.inviteSentAt = result.at; u.inviteError = null; } else u.inviteError = "The email could not be sent";
+    this.audits.push({ ...audit, entityId: id, at: new Date(), actorId: actor.id });
+    return this.view(u);
   }
   async update(id: string, patch: UserPatch, change: { divisions?: { market: Market | null; list: Division[] }; revokeSessions: boolean; audits: AuditEntry[]; actor: AuditActor }) {
     const u = this.users.find((x) => x.id === id)!;

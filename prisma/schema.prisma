@@ -33,6 +33,8 @@ model User {
   preferredLang String   @default("en") @map("preferred_lang")
   roofusGreetedOn DateTime? @map("roofus_greeted_on") @db.Date
   roofusVoice   Boolean  @default(true) @map("roofus_voice")
+  inviteSentAt  DateTime? @map("invite_sent_at") @db.Timestamptz()
+  inviteError   String?  @map("invite_error")
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
 

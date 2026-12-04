@@ -6,6 +6,7 @@ import { getCloseoutStore } from "@/lib/closeout/index.ts";
 import { CloseoutError, closeoutView } from "@/lib/closeout/logic.ts";
 import { en } from "@/i18n/en.ts";
 import { CloseoutClient } from "./closeout-client.tsx";
+import { StageBadge } from "@/app/stage-badge.tsx";
 
 // Admin, the job's estimator, a PM with a trade on the job, an assigned crew leader (their items only), and accounting (read-only).
 // closeoutView decides what each of them gets: a crew leader never receives prices or the customer's name.
@@ -32,7 +33,7 @@ export default async function CloseoutPage({ params }: { params: Promise<{ jobId
       <p className="muted">
         {view.job.propertyAddress}
         {view.job.customerName && <> · {view.job.customerName}</>}
-        {" · "}{view.job.stage.replaceAll("_", " ")}
+        {" · "}<StageBadge stage={view.job.stage} />
       </p>
       <CloseoutClient view={view} />
     </>

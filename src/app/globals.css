@@ -83,3 +83,11 @@ fieldset.divisions .check { font-weight: 400; }
   .report { break-inside: avoid; }
 }
 .small-heading { font-size: 0.95rem; margin: 0.25rem 0; color: #5c5a54; font-weight: 600; }
+/* Stage pills: one color per group (src/lib/jobs/stage-display.ts). */
+.stage { display: inline-block; padding: 0.125rem 0.625rem; border-radius: 999px; font-weight: 600; font-size: 0.8125rem; white-space: nowrap; border: 1px solid transparent; }
+.stage-lead { background: #e6edf5; color: var(--navy); border-color: #c4d2e3; }
+.stage-selling { background: #fbf1dc; color: #6b4a0b; border-color: var(--brass); }
+.stage-production { background: var(--navy); color: #fff; }
+.stage-billing { background: #fff; color: var(--navy); border-color: var(--navy); }
+.stage-done { background: #dff0e5; color: #14502a; border-color: #a9d3b7; }
+.stage-lost { background: #eceae4; color: #5c5a54; border-color: #c9c5b9; }

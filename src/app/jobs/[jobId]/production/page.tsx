@@ -9,6 +9,7 @@ import { en } from "@/i18n/en.ts";
 import { PhotosPanel } from "./photos-panel.tsx";
 import { WorkOrderPanel } from "./workorder-panel.tsx";
 import { ProductionClient } from "./production-client.tsx";
+import { StageBadge } from "@/app/stage-badge.tsx";
 
 // Admin and the job's estimator see the whole job; a PM the trades they manage; a crew leader the trades assigned to them.
 export default async function ProductionPage({ params }: { params: Promise<{ jobId: string }> }) {
@@ -33,7 +34,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ job
       <p className="muted">
         {view.job.propertyAddress}
         {view.job.customerName && <> · {view.job.customerName}</>}
-        {" · "}{view.job.stage.replaceAll("_", " ")}
+        {" · "}<StageBadge stage={view.job.stage} />
       </p>
       {STAGES.indexOf(view.job.stage as (typeof STAGES)[number]) >= STAGES.indexOf("closeout_punchlist") && (
         <p className="noprint"><Link href={`/jobs/${view.job.id}/closeout`}>{en.closeout.openCloseout}</Link></p>

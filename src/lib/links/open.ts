@@ -20,6 +20,17 @@ export function hoverLinks(hoverJobId: string, webUrl: string | null): OpenLinks
   };
 }
 
+/**
+ * Hover's own page for adding a property in the browser: where "Open in Hover" lands when the CRM cannot create the job itself.
+ * (Hover's docs name the Properties page as where jobs appear; they document no direct "new job" address.)
+ */
+export const HOVER_NEW_JOB_URL = "https://hover.to/properties";
+
+/** What "Open in Hover" answers when the Hover job could not be created or found: Hover's own page, and why. */
+export function hoverFallback(reason: "not_configured" | "service_error", kind?: string) {
+  return { webUrl: HOVER_NEW_JOB_URL, reason, ...(kind ? { kind } : {}) };
+}
+
 export function companyCamLinks(projectId: string, projectUrl: string | null): OpenLinks | null {
   if (!ID.test(projectId)) return null;
   return { appUrl: `ccam://projects/${projectId}`, webUrl: httpsOrNull(projectUrl) ?? "https://app.companycam.com/" };

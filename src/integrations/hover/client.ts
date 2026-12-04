@@ -8,6 +8,7 @@
 const DEFAULT_BASE = "https://hover.to";
 
 import { withTimeout } from "../../lib/http/timeout.ts";
+import { hoverErrorDetail } from "./errors.ts";
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export type IntegrationLog = (e: { status: "ok" | "error"; payload?: unknown; error?: string }) => Promise<void>;
 
@@ -16,10 +17,16 @@ export type HoverErrorKind = "auth" | "rate_limited" | "not_found" | "bad_reques
 export class HoverError extends Error {
   kind: HoverErrorKind;
   retryAfterSeconds: number | null;
-  constructor(kind: HoverErrorKind, message: string, retryAfterSeconds: number | null = null) {
+  /** The HTTP status Hover answered with, when it answered. */
+  httpStatus: number | null;
+  /** What Hover said, with tokens and client data removed (see errors.ts). Safe to store. */
+  detail: string | null;
+  constructor(kind: HoverErrorKind, message: string, retryAfterSeconds: number | null = null, extra: { httpStatus?: number | null; detail?: string | null } = {}) {
     super(message);
     this.kind = kind;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.httpStatus = extra.httpStatus ?? null;
+    this.detail = extra.detail ?? null;
   }
 }
 
@@ -88,8 +95,11 @@ export function createHoverClient(cfg: HoverConfig) {
     if (!res.ok) {
       const retry = Number(res.headers.get("retry-after"));
       const kind: HoverErrorKind = res.status === 401 || res.status === 403 ? "auth" : res.status === 404 ? "not_found" : res.status === 429 ? "rate_limited" : res.status >= 500 ? "server" : "bad_request";
-      await log({ status: "error", payload: { endpoint, httpStatus: res.status }, error: kind });
-      throw new HoverError(kind, `Hover returned HTTP ${res.status}`, Number.isFinite(retry) && retry > 0 ? retry : null);
+      // What Hover said, with the values we sent (and anything that looks like a token, email or phone) taken out.
+      const sent = [...Object.values(r.form ?? {}), ...Object.values(query).map(String)];
+      const detail = hoverErrorDetail(await res.text().catch(() => ""), sent);
+      await log({ status: "error", payload: { endpoint, httpStatus: res.status, ...(detail ? { message: detail } : {}) }, error: kind });
+      throw new HoverError(kind, `Hover returned HTTP ${res.status}`, Number.isFinite(retry) && retry > 0 ? retry : null, { httpStatus: res.status, detail: detail || null });
     }
     try {
       const body = await res.json();

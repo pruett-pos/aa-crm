@@ -7,7 +7,9 @@ import { ensureHoverJob, type HoverLinkClient } from "../src/lib/hover/link.ts";
 import { MemoryHoverLinkStore } from "../src/lib/hover/link-memory-store.ts";
 import { shouldPrepareHoverJob } from "../src/lib/hover/trigger.ts";
 import { MAX_ATTEMPTS } from "../src/lib/companycam/logic.ts";
-import { companyCamLinks, hoverLinks, isPhoneOrTablet } from "../src/lib/links/open.ts";
+import { companyCamLinks, hoverFallback, hoverLinks, isPhoneOrTablet, HOVER_NEW_JOB_URL } from "../src/lib/links/open.ts";
+import { extractHoverMessage, redactHoverMessage, hoverErrorDetail } from "../src/integrations/hover/errors.ts";
+import { describeFailure } from "../src/lib/hover/link.ts";
 
 type CreateArg = Parameters<HoverLinkClient["createJob"]>[0];
 const hj = (id: string, over: Partial<HoverJob> = {}): HoverJob => ({
@@ -166,4 +168,93 @@ test("phone or tablet detection", () => {
   assert.equal(isPhoneOrTablet("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 5), true);
   assert.equal(isPhoneOrTablet("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 0), false);
   assert.equal(isPhoneOrTablet("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"), false);
+});
+
+// ---------- Hover refuses to create a job: diagnosis and fallbacks ----------
+const CREATE_ARGS = { name: "Miller roof", assignTo: { email: "est1@example.com" }, externalId: "AA-1", customer: { name: "Dana Miller", email: "dana@example.com", phone: "417-555-0100" }, address: { street: "100 Example Rd", city: "West Plains", state: "MO", postalCode: "65775" } };
+
+test("error text: JSON bodies are read, client data and tokens are removed, long text is cut", () => {
+  assert.equal(extractHoverMessage(JSON.stringify({ error: "Forbidden", message: "Not allowed to create jobs" })), "Forbidden; Not allowed to create jobs");
+  assert.equal(extractHoverMessage(JSON.stringify({ errors: { current_user_email: ["is not a user"] } })), "current_user_email is not a user");
+  assert.equal(extractHoverMessage("<html><body><h1>Nope</h1></body></html>"), "Nope");
+  const red = redactHoverMessage("User dana@example.com / Dana Miller at 100 Example Rd, phone 417-555-0100, Bearer abc.def.ghi, id ABCDEFGHIJKLMNOPQRSTUVWXYZ0123", ["Dana Miller", "100 Example Rd"]);
+  for (const bad of ["dana@", "Dana", "Example Rd", "417-555", "abc.def", "ABCDEFGHIJ"]) assert.ok(!red.includes(bad), bad);
+  assert.equal(hoverErrorDetail("x".repeat(1000).replace(/x{5}/g, "word ")).length <= 300, true);
+  assert.equal(extractHoverMessage(""), "");
+});
+
+test("a refused createJob keeps Hover's exact status and message in the call record, without client data", async () => {
+  const logs: { status: string; payload?: unknown; error?: string }[] = [];
+  const body = JSON.stringify({ error: "forbidden", message: "Your organization cannot create jobs through the API. Contact dana@example.com about 100 Example Rd" });
+  const c = createHoverClient({ getAccessToken: async () => "tok-secret-value-1234567890123", fetch: async () => new Response(body, { status: 403 }), log: async (e) => { logs.push(e); } });
+  await assert.rejects(c.createJob(CREATE_ARGS), (e: HoverError) => {
+    assert.equal(e.kind, "auth");
+    assert.equal(e.httpStatus, 403);
+    assert.match(e.detail ?? "", /cannot create jobs through the API/);
+    return true;
+  });
+  const entry = logs.find((l) => l.status === "error")!;
+  assert.deepEqual((entry.payload as { endpoint: string; httpStatus: number }).httpStatus, 403);
+  const text = JSON.stringify(logs);
+  assert.match(text, /cannot create jobs through the API/);
+  for (const bad of ["dana@example.com", "Example Rd", "tok-secret", "Dana", "est1@"]) assert.ok(!text.includes(bad), bad);
+});
+
+test("a refused create is stored on the job with status and message, ready for the sync-errors queue", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add();
+  const err = new HoverError("auth", "Hover returned HTTP 403", null, { httpStatus: 403, detail: "Your organization cannot create jobs" });
+  const { client } = fakeClient({ failAlways: err });
+  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => "42", now: () => T0 }, job.id);
+  assert.equal(r.status, "error");
+  assert.equal(store.jobs[0].status, "error");
+  assert.equal(store.jobs[0].error, "Hover needs to be connected again (HTTP 403: Your organization cannot create jobs)");
+  assert.equal(describeFailure("server", new Error("x")), "Hover had a problem");
+  assert.equal(describeFailure("network", new HoverError("network", "Could not reach Hover")), "Could not reach Hover");
+});
+
+test("when Hover refuses the estimator's email with 403, the job is made once for the user who connected Hover", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add();
+  const { client, created } = fakeClient({ failFirstWith: new HoverError("auth", "403", null, { httpStatus: 403 }) });
+  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => "42", now: () => T0 }, job.id);
+  assert.equal(r.status, "linked");
+  assert.deepEqual(created.map((c) => c.assignTo), [{ email: "est1@example.com" }, { userId: "42" }]);
+});
+
+test("with no user to fall back to, the original refusal is what gets reported", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add();
+  const { client } = fakeClient({ failAlways: new HoverError("auth", "403", null, { httpStatus: 403, detail: "no api access" }) });
+  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => null, now: () => T0 }, job.id);
+  assert.equal(r.status === "error" && r.kind, "auth");
+  assert.match(store.jobs[0].error ?? "", /HTTP 403: no api access/);
+});
+
+test("it searches Hover first and creates nothing when the address is already there", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add();
+  const calls: string[] = [];
+  const base = fakeClient({ existing: [hj("X9", { address: { street: "100 Example Rd", city: "West Plains", state: "MO", postalCode: "65775" } })], failAlways: new HoverError("auth", "403", null, { httpStatus: 403 }) });
+  const client: HoverLinkClient = { listJobs: async (q) => { calls.push("list"); return base.client.listJobs(q); }, createJob: async (a) => { calls.push("create"); return base.client.createJob(a); } };
+  const r = await ensureHoverJob({ store, client, now: () => T0 }, job.id);
+  assert.deepEqual(calls, ["list"]);
+  assert.deepEqual(r, { status: "linked", method: "auto_match", hoverJobId: "X9" });
+});
+
+test("when the search itself is refused it still reports an error (no create, no crash)", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add();
+  const created: string[] = [];
+  const client: HoverLinkClient = { listJobs: async () => { throw new HoverError("auth", "403", null, { httpStatus: 403, detail: "denied" }); }, createJob: async () => { created.push("x"); return hj("H1"); } };
+  const r = await ensureHoverJob({ store, client, now: () => T0 }, job.id);
+  assert.equal(r.status, "error");
+  assert.deepEqual(created, []);
+  assert.match(store.jobs[0].error ?? "", /HTTP 403: denied/);
+});
+
+test("open fallback: Hover's own page, with the reason; the route uses it for 'open' but not for a queue retry", () => {
+  assert.deepEqual(hoverFallback("service_error", "auth"), { webUrl: HOVER_NEW_JOB_URL, reason: "service_error", kind: "auth" });
+  assert.deepEqual(hoverFallback("not_configured"), { webUrl: HOVER_NEW_JOB_URL, reason: "not_configured" });
+  assert.match(HOVER_NEW_JOB_URL, /^https:\/\/hover\.to\//);
+  const route = readFileSync("src/app/api/jobs/[jobId]/hover/route.ts", "utf8");
+  assert.match(route, /parsed\.data\.action === "open" \? fallback\("service_error", r\.kind\) : Response\.json\(\{ error: "service_error"/);
+  assert.match(route, /parsed\.data\.action === "open" \? fallback\("not_configured"\)/);
+  const ui = readFileSync("src/app/jobs/[jobId]/open-links.tsx", "utf8");
+  assert.match(ui, /body\?\.fallback/);
 });

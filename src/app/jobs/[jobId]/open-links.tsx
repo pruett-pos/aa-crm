@@ -23,6 +23,7 @@ export function OpenLinksButtons(props: Props) {
   const [busy, setBusy] = useState<Vendor | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [webFallback, setWebFallback] = useState<string | null>(null);
+  const [newJobUrl, setNewJobUrl] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const t = en.openLinks;
 
@@ -34,7 +35,7 @@ export function OpenLinksButtons(props: Props) {
   }
 
   async function open(v: Vendor) {
-    setMessage(null); setWebFallback(null);
+    setMessage(null); setWebFallback(null); setNewJobUrl(null);
     const mobile = isPhoneOrTablet(navigator.userAgent, navigator.maxTouchPoints);
     const known = links[v];
     if (known) {
@@ -47,8 +48,13 @@ export function OpenLinksButtons(props: Props) {
     setBusy(v);
     try {
       const res = await fetch(`/api/jobs/${props.jobId}/${v}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "open" }) }).catch(() => null);
-      const body = res ? ((await res.json().catch(() => null)) as { links?: OpenLinks; error?: string } | null) : null;
-      if (res?.ok && body?.links) {
+      const body = res ? ((await res.json().catch(() => null)) as { links?: OpenLinks; error?: string; fallback?: { webUrl: string; reason: string } } | null) : null;
+      if (res?.ok && body?.fallback && /^https:\/\/[^\s]+$/.test(body.fallback.webUrl)) {
+        // Could not create or find the job in Hover: open Hover's own page and say so.
+        setFailed((s) => ({ ...s, [v]: true }));
+        setMessage(body.fallback.reason === "not_configured" ? t.hoverNotConnectedOpened : t.hoverCreateFailedOpened);
+        if (tab) tab.location.href = body.fallback.webUrl; else setNewJobUrl(body.fallback.webUrl);
+      } else if (res?.ok && body?.links) {
         setLinks((s) => ({ ...s, [v]: body.links! })); setFailed((s) => ({ ...s, [v]: false }));
         if (tab) tab.location.href = body.links.webUrl; else goToApp(body.links);
       } else {
@@ -71,6 +77,7 @@ export function OpenLinksButtons(props: Props) {
       </div>
       <p className="muted small-text">{t.linkedHint}</p>
       {message && <p role="alert" className="error">{message}</p>}
+      {newJobUrl && <p role="status"><a className="tap" href={newJobUrl} target="_blank" rel="noopener noreferrer">{t.openHoverPage}</a></p>}
       {webFallback && <p role="status">{t.noAppHint} <a className="tap" href={webFallback} target="_blank" rel="noopener noreferrer">{t.openWeb}</a></p>}
     </section>
   );

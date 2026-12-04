@@ -8,6 +8,7 @@ import { MAX_ATTEMPTS, backoffMinutes, projectName } from "../companycam/logic.t
 import type { HoverLinkJob, HoverLinkStore } from "./link-types.ts";
 
 const LEASE_SECONDS = 180;
+const NO_USER = "No Hover user to assign the job to";
 
 /** The slice of the Hover client this module needs (so tests can fake it). */
 export interface HoverLinkClient {
@@ -67,8 +68,9 @@ export async function ensureHoverJob(deps: HoverEnsureDeps, jobId: string, opts:
       const kind: HoverErrorKind = e instanceof HoverError ? e.kind : "server";
       const attempts = job.attempts + 1;
       const next = new Date(now.getTime() + backoffMinutes(attempts, kind, e instanceof HoverError ? e.retryAfterSeconds : null) * 60_000);
-      // Only a short, fixed description is stored: nothing from the response and never a token.
-      await store.setError(jobId, { error: describe(kind), attempts, nextAttemptAt: next }).catch(() => undefined);
+      // A fixed description plus Hover's own status and message, already stripped of tokens and client data (integrations/hover/errors.ts),
+      // so the sync-errors queue shows why Hover refused.
+      await store.setError(jobId, { error: describeFailure(kind, e), attempts, nextAttemptAt: next }).catch(() => undefined);
       return { status: "error", kind, nextAttemptAt: next };
     }
   } catch {
@@ -86,16 +88,26 @@ async function createWithAssignee(deps: HoverEnsureDeps, job: HoverLinkJob): Pro
   };
   const fallback = async () => {
     const id = (await deps.fallbackUserId?.()) ?? null;
-    if (!id) throw new HoverError("bad_request", "No Hover user to assign the job to");
+    if (!id) throw new HoverError("bad_request", NO_USER);
     return client.createJob({ ...base, assignTo: { userId: id } });
   };
   if (!job.estimatorEmail) return fallback();
   try {
     return await client.createJob({ ...base, assignTo: { email: job.estimatorEmail } });
   } catch (e) {
-    if (e instanceof HoverError && (e.kind === "bad_request" || e.kind === "not_found")) return fallback();
+    // Hover answers 401/403 as well when the estimator's email is not a user in the connected organization: try the connecting user once.
+    if (e instanceof HoverError && (e.kind === "bad_request" || e.kind === "not_found" || e.kind === "auth")) {
+      try { return await fallback(); } catch (e2) { throw e2 instanceof HoverError && e2.message === NO_USER ? e : e2; }
+    }
     throw e;
   }
+}
+
+/** "Hover needs to be connected again (HTTP 403: <what Hover said>)": short, and safe to store and show. */
+export function describeFailure(kind: HoverErrorKind, e: unknown): string {
+  const base = describe(kind);
+  if (!(e instanceof HoverError) || e.httpStatus === null) return base;
+  return `${base} (HTTP ${e.httpStatus}${e.detail ? `: ${e.detail}` : ""})`.slice(0, 400);
 }
 
 function describe(kind: HoverErrorKind): string {

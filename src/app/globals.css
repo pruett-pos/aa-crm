@@ -301,3 +301,21 @@ a.secondary-link { background: transparent; color: var(--navy); border: 1px soli
 .punch-complete { width: 100%; min-height: 64px; font-size: 1.25rem; margin-top: 1rem; }
 .aerial-image { display: block; width: 100%; max-width: 420px; height: auto; border-radius: 6px; border: 1px solid #d9d4c7; margin-bottom: 0.75rem; }
 table.lines th.num { text-align: right; }
+
+/* ---- Roofus daily welcome ---- */
+.roofus-card { display: flex; gap: 1rem; align-items: flex-start; background: #FAF7F0; border: 1px solid #D4A24C; border-left: 6px solid #1F3A5F; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+.roofus-img { width: 96px; height: 96px; flex: none; object-fit: contain; transform-origin: 50% 90%; }
+.roofus-body { flex: 1; min-width: 0; }
+.roofus-body h2 { margin: 0; color: #1F3A5F; }
+.roofus-date { margin: 0.125rem 0 0.5rem; color: #555; }
+.roofus-quote { margin: 0 0 0.75rem; font-style: italic; }
+.roofus-quote footer { font-style: normal; color: #555; margin-top: 0.25rem; }
+.roofus-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.roofus-actions button { min-height: 48px; min-width: 96px; }
+@media (max-width: 520px) { .roofus-card { flex-direction: column; align-items: center; text-align: center; } }
+@media (prefers-reduced-motion: no-preference) {
+  .roofus-img { animation: roofus-wag 2.4s ease-in-out 0.6s 2; }
+}
+@keyframes roofus-wag { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(3deg); } 75% { transform: rotate(-3deg); } }
+.voice-row { display: flex; gap: 0.75rem; align-items: center; }
+.voice-row input { width: 28px; height: 28px; }

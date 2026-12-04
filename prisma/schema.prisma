@@ -31,6 +31,8 @@ model User {
   ownTruck      Boolean  @default(false) @map("own_truck")
   monthlyGoalCents BigInt?  @map("monthly_goal_cents")
   preferredLang String   @default("en") @map("preferred_lang")
+  roofusGreetedOn DateTime? @map("roofus_greeted_on") @db.Date
+  roofusVoice   Boolean  @default(true) @map("roofus_voice")
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
 

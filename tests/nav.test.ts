@@ -28,7 +28,7 @@ test("menus follow the existing role checks", () => {
   for (const r of ["csr", "estimator", "production_manager", "crew_leader", "accounting"] as const) {
     assert.ok(!keys(r).includes("users"), `${r} cannot manage users`);
   }
-  assert.deepEqual(keys("crew_leader"), ["home", "schedule"]);
+  assert.deepEqual(keys("crew_leader"), ["home", "schedule", "mySettings"]);
   assert.ok(keys("csr").includes("newLead") && !keys("csr").includes("jobs") && !keys("csr").includes("commissions"));
   assert.ok(keys("estimator").includes("commissions") && !keys("estimator").includes("payouts"));
   assert.ok(keys("accounting").includes("payouts") && !keys("accounting").includes("schedule"));

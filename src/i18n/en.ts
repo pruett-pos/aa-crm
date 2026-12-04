@@ -348,7 +348,7 @@ export const en = {
       tagPrevious: "Previous estimator",
       tagMarket: "Same market",
       notRouted: "This is not who the call would normally route to.",
-      clearSlot: "No appointment yet",
+      clearSlot: "Clear this time",
       picked: (who: string, when: string) => `${when} with ${who}`,
       book: "Book it",
       booking: "Booking...",

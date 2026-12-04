@@ -111,7 +111,8 @@ export function IntakeForm() {
     setPropertyId(p?.propertyId ?? "new");
     if (p) setMarket(p.market);
     setErrors({});
-    requestAnimationFrame(() => document.getElementById("src-first")?.focus());
+    // Next stop is the lead source; the name and address are already filled in.
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[data-field="source"] [tabindex="0"]')?.focus());
   }
   function notThem() {
     setChosen(null); setPropertyId("new"); setFirst(""); setLast(""); setEmail("");
@@ -229,6 +230,8 @@ export function IntakeForm() {
         {matches.map((s) => (
           <div key={s.customerId} className="banner" role="status">
             <p className="banner-title"><strong>{t.existing}: {s.name}</strong>{s.phone ? <span className="muted"> · {s.phone}</span> : null}</p>
+            <p className="banner-route">{routeText(s)}</p>
+            <button type="button" className="use-customer" onClick={() => useCustomer(s)}>{matches.length > 1 ? t.useCustomerFor(s.name) : t.useCustomer}</button>
             <p className="small-text"><strong>{t.addresses}:</strong> {s.addresses.length ? s.addresses.map((a) => a.line).join(" | ") : "-"}</p>
             <p className="small-text">
               <strong>{t.pastJobs}:</strong>{" "}
@@ -236,8 +239,6 @@ export function IntakeForm() {
                 <span key={j.id}>{i > 0 && ", "}<Link href={`/jobs/${j.id}`}>{en.jobs.number} {j.jobNumber}</Link> ({stageLabel(j.stage)})</span>
               ))}
             </p>
-            <p className="banner-route">{routeText(s)}</p>
-            <button type="button" className="use-customer" onClick={() => useCustomer(s)}>{matches.length > 1 ? t.useCustomerFor(s.name) : t.useCustomer}</button>
           </div>
         ))}
         {current && (
@@ -262,7 +263,6 @@ export function IntakeForm() {
             </Field>
           </div>
         )}
-        {chosen && <span id="src-first" tabIndex={-1} />}
 
         <Field name="source" label={t.source} error={errors.source}>
           <ChoiceGroup label={t.source} value={source} onChange={setSource} invalid={!!errors.source} describedBy={errors.source ? "err-source" : undefined}

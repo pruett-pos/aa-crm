@@ -30,9 +30,12 @@ export function SlotPicker(props: {
     now, filterMarket: props.filter === "all" ? null : props.filter, preferMarket: props.preferMarket, previousEstimatorId: props.previousEstimatorId,
   }) : [], [props.data, props.week, props.filter, props.preferMarket, props.previousEstimatorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const firstOpen = days.flatMap((d) => d.slots).find((s) => s.estimators.length > 0)?.startsAt.toISOString() ?? null;
+  // Days that are already over just add noise; keep today and later.
+  const today = localDate(now);
+  const shown = days.filter((d) => d.date >= today);
+  const firstOpen = shown.flatMap((d) => d.slots).find((s) => s.estimators.length > 0)?.startsAt.toISOString() ?? null;
   const stop = props.picked?.startsAt ?? cursor ?? firstOpen;
-  const pickedSlot = props.picked ? days.flatMap((d) => d.slots).find((s) => s.startsAt.toISOString() === props.picked?.startsAt) : null;
+  const pickedSlot = props.picked ? shown.flatMap((d) => d.slots).find((s) => s.startsAt.toISOString() === props.picked?.startsAt) : null;
 
   function pick(startsAt: Date, who: SlotChoice) {
     props.onPick({ startsAt: startsAt.toISOString(), estimatorId: who.id, estimatorName: who.fullName });
@@ -48,18 +51,18 @@ export function SlotPicker(props: {
       for (let c = col + dir; c >= 0 && c < 6 && !next; c += dir) next = find(row, c);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       const dir = e.key === "ArrowDown" ? 1 : -1;
-      for (let r = row + dir; r >= 0 && r < days.length && !next; r += dir) next = find(r, col);
+      for (let r = row + dir; r >= 0 && r < shown.length && !next; r += dir) next = find(r, col);
     } else return;
     e.preventDefault();
     next?.focus();
   }
-  const best = soonest(days);
+  const best = soonest(shown);
 
   return (
     <div className="slot-picker">
       <div className="row slot-controls">
         <button type="button" className="secondary" disabled={props.week <= mondayOf(localDate(now))} onClick={() => props.onWeek(addWeeks(props.week, -1))}>{t.prevWeek}</button>
-        <strong>{days.length ? t.weekOf(shortDay(days[0].date), shortDay(days[days.length - 1].date)) : ""}</strong>
+        <strong>{shown.length ? t.weekOf(shortDay(shown[0].date), shortDay(shown[shown.length - 1].date)) : ""}</strong>
         <button type="button" className="secondary" onClick={() => props.onWeek(addWeeks(props.week, 1))}>{t.nextWeek}</button>
         <button type="button" disabled={!best} onClick={() => best && pick(best.startsAt, best.estimator)}>{t.soonest}</button>
       </div>
@@ -70,7 +73,7 @@ export function SlotPicker(props: {
       {props.loading && <p className="muted" role="status">{t.loadingSlots}</p>}
       {props.failed && <p className="error" role="alert">{t.slotsFailed}</p>}
       <div ref={grid} className="slot-grid" role="group" aria-label={t.appointment}>
-        {days.map((d, r) => (
+        {shown.map((d, r) => (
           <div key={d.date} className="slot-day">
             <span className="slot-date">{shortDay(d.date)}</span>
             <div className="slot-row">

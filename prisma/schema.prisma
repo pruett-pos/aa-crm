@@ -713,6 +713,10 @@ model PropertyAerialEstimate {
   imageData      Bytes?    @map("image_data")
   imageMime      String?   @map("image_mime")
   fetchedAt      DateTime? @map("fetched_at") @db.Timestamptz()
+  pinLat         Float?    @map("pin_lat")
+  pinLng         Float?    @map("pin_lng")
+  pinnedBy       String?   @map("pinned_by") @db.Uuid
+  pinnedAt       DateTime? @map("pinned_at") @db.Timestamptz()
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
   property       Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)

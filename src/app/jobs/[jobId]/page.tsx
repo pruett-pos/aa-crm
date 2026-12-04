@@ -18,6 +18,7 @@ import { ProductionError } from "@/lib/production/logic.ts";
 import { getWorkOrderStore } from "@/lib/workorders/index.ts";
 import { getAerialStore } from "@/lib/aerial/index.ts";
 import { AerialPanel } from "./aerial-panel.tsx";
+import { canPlacePin } from "@/lib/aerial/logic.ts";
 import { getHoverLinkStore } from "@/lib/hover/index.ts";
 import { getCompanyCamStore } from "@/lib/companycam/index.ts";
 import { canManageProject } from "@/lib/companycam/logic.ts";
@@ -127,7 +128,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
         </dl>
       </div>
 
-      {aerialJob && <AerialPanel job={aerialJob} isAdmin={user.role === "admin"} />}
+      {aerialJob && <AerialPanel job={aerialJob} isAdmin={user.role === "admin"} canPin={canPlacePin(user, aerialJob)} />}
 
       {access.canSeeMoney && (
         <div className="panel">

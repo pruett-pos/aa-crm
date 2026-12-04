@@ -325,3 +325,11 @@ table.lines th.num { text-align: right; }
 .settings-card { display: flex; flex-direction: column; gap: 0.25rem; min-height: 96px; padding: 1rem; background: #fff; border: 1px solid #d9d2c3; border-left: 6px solid #D4A24C; border-radius: 8px; text-decoration: none; color: #1A1A1A; }
 .settings-card:hover, .settings-card:focus-visible { border-left-color: #1F3A5F; }
 .settings-card strong { color: #1F3A5F; }
+
+/* ---- Place pin on the roof ---- */
+.pin-picker { border-top: 1px solid #d9d2c3; margin-top: 1rem; padding-top: 0.75rem; }
+.pin-map { position: relative; width: 100%; max-width: 640px; line-height: 0; }
+.pin-map img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid #d9d4c7; cursor: crosshair; }
+.pin-marker { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #D4A24C; border: 3px solid #1F3A5F; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.pin-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
+.pin-controls button { min-height: 48px; min-width: 48px; }

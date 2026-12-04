@@ -35,6 +35,7 @@ export const SIGNATURES: Record<string, Signature> = {
   "021_queues_and_punch_complete": { tables: ["depreciation_followups"], columns: ["jobs.punchlist_completed_at", "jobs.punchlist_completed_by"], indexes: ["depreciation_followups_job_idx"] },
   "022_aerial_estimates": { tables: ["property_aerial_estimates", "aerial_settings"] },
   "023_hover_link": { columns: ["jobs.hover_job_id", "jobs.hover_status", "jobs.hover_web_url"], indexes: ["jobs_hover_job_id_key"] },
+  "027_aerial_pin": { columns: ["property_aerial_estimates.pin_lat", "property_aerial_estimates.pin_lng", "property_aerial_estimates.pinned_by", "property_aerial_estimates.pinned_at"] },
   "026_invites": { columns: ["users.invite_sent_at", "users.invite_error"] },
   "025_roofus_greeting": { columns: ["users.roofus_greeted_on", "users.roofus_voice"] },
 };

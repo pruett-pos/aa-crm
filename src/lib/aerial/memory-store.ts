@@ -16,7 +16,7 @@ export class MemoryAerialStore implements AerialStore {
     const k = this.jobs.length + 1;
     const job: AerialJob = {
       id: `j${k}`, jobNumber: k, jobType: "retail", stage: "appointment_set", divisions: ["roofing"], appointmentAt: new Date("2026-11-20T15:00:00Z"),
-      estimatorName: "Sam Estimator", propertyId: `p${k}`, street: "100 Example Rd", city: "West Plains", state: "MO", zip: "65775", ...over,
+      estimatorName: "Sam Estimator", estimatorId: "u-est", propertyId: `p${k}`, street: "100 Example Rd", city: "West Plains", state: "MO", zip: "65775", ...over,
     };
     this.jobs.push(job);
     return job;
@@ -36,19 +36,27 @@ export class MemoryAerialStore implements AerialStore {
     const r = this.rows.get(propertyId);
     const stale = r?.status === "pending" && r.updatedAt < opts.staleBefore;
     if (r && !stale && !(opts.force && r.status !== "pending")) return false;
-    this.rows.set(propertyId, { propertyId, status: "pending", attempts: 0, error: null, hasImage: false, fetchedAt: null, updatedAt: now, raw: null, image: null });
+    this.rows.set(propertyId, { propertyId, status: "pending", attempts: 0, error: null, hasImage: false, fetchedAt: null, updatedAt: now, raw: null, image: null, pin: r?.pin ?? null });
     return true;
   }
   async saveOk(propertyId: string, a: { numbers: AerialNumbers; raw: unknown; image: { data: Uint8Array; mime: string } | null; attempts: number; fetchedAt: Date }) {
     if (this.failWrites) throw new Error("database down");
     this.rows.set(propertyId, {
+      pin: this.rows.get(propertyId)?.pin ?? null,
       propertyId, status: "ok", attempts: a.attempts, error: null, hasImage: a.image !== null, fetchedAt: a.fetchedAt, updatedAt: a.fetchedAt,
       ...a.numbers, raw: a.raw, image: a.image,
     });
   }
   async saveFailure(propertyId: string, a: { status: "no_data" | "error"; error: string; attempts: number }) {
     if (this.failWrites) throw new Error("database down");
-    this.rows.set(propertyId, { propertyId, status: a.status, attempts: a.attempts, error: a.error, hasImage: false, fetchedAt: null, updatedAt: new Date(), raw: null, image: null });
+    this.rows.set(propertyId, { propertyId, status: a.status, attempts: a.attempts, error: a.error, hasImage: false, fetchedAt: null, updatedAt: new Date(), raw: null, image: null, pin: this.rows.get(propertyId)?.pin ?? null });
+  }
+  /** Names of users, for "Pinned by". */
+  userNames = new Map<string, string>();
+  async savePin(propertyId: string, pin: { lat: number; lng: number; by: string | null; at: Date }) {
+    if (this.failWrites) throw new Error("database down");
+    const r = this.rows.get(propertyId);
+    if (r) r.pin = { lat: pin.lat, lng: pin.lng, byName: pin.by ? this.userNames.get(pin.by) ?? null : null, at: pin.at };
   }
   async getImage(propertyId: string) { return this.rows.get(propertyId)?.image ?? null; }
   async calibrationSources() { return this.sources.map((s) => ({ ...s })); }

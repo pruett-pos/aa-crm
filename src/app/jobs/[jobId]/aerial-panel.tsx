@@ -1,7 +1,9 @@
 import { en } from "@/i18n/en.ts";
 import { loadAerialPanel } from "@/lib/aerial/index.ts";
 import type { AerialJob } from "@/lib/aerial/types.ts";
+import { PIN_OFFER_ERRORS } from "@/lib/aerial/logic.ts";
 import { FetchAgainButton } from "./aerial-fetch-again.tsx";
+import { PinPicker } from "./pin-picker.tsx";
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const day = (d: Date) => d.toLocaleDateString("en-US", { timeZone: "America/Chicago", year: "numeric", month: "short", day: "numeric" });
@@ -13,12 +15,14 @@ const facing = (deg: number | null) => (deg === null ? "" : COMPASS[Math.round((
  * The property's aerial roof estimate: picture, numbers and (when roofing is on the job) the ballpark price range.
  * Shown on the job overview and scope page to anyone who can open the job (crew leaders get their own card without it). The ballpark is the customer price only: no cost or margin.
  */
-export async function AerialPanel({ job, isAdmin }: { job: AerialJob; isAdmin: boolean }) {
+export async function AerialPanel({ job, isAdmin, canPin = false }: { job: AerialJob; isAdmin: boolean; canPin?: boolean }) {
   const a = en.aerial;
   const view = await loadAerialPanel(job);
   if (view.state === "off") return null;
   const e = view.estimate;
   const canFetchAgain = isAdmin && job.jobType !== "condition_report" && view.state !== "pending";
+  const showPin = canPin && job.jobType !== "condition_report" && job.divisions.includes("roofing") && view.state !== "pending";
+  const offerPin = showPin && view.state === "no_data" && PIN_OFFER_ERRORS.has(e?.error ?? "");
 
   return (
     <section className="panel">
@@ -28,6 +32,8 @@ export async function AerialPanel({ job, isAdmin }: { job: AerialJob; isAdmin: b
       {view.state === "no_data" && (
         <p><span className="badge">{a.noData}</span>{isAdmin && e?.error ? <span className="muted small-text"> {e.error}</span> : null}</p>
       )}
+      {offerPin && <p className="muted">{a.pin.offer}</p>}
+      {e?.pin && <p className="muted small-text">{e.pin.byName ? a.pin.pinnedBy(e.pin.byName) : a.pin.pinnedByUnknown}{e.pin.at ? `, ${day(e.pin.at)}` : ""}</p>}
       {view.state === "ok" && e && e.roofAreaSqft !== undefined && (
         <>
           {e.hasImage
@@ -81,6 +87,7 @@ export async function AerialPanel({ job, isAdmin }: { job: AerialJob; isAdmin: b
           )}
         </>
       )}
+      {showPin && <PinPicker jobId={job.id} />}
       {canFetchAgain && <FetchAgainButton jobId={job.id} />}
     </section>
   );

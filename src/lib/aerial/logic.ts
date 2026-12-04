@@ -8,7 +8,7 @@ import { SCOPE_DEFAULT_TARGET_MARGIN_BPS } from "../rules.ts";
 import { ScopeInputError, computeScope } from "../scopes/service.ts";
 import type { Product, Tier } from "../scopes/types.ts";
 import type {
-  AerialEstimate, AerialNumbers, AerialSegment, AerialSettings, AerialStore, CalibrationSource, Confidence,
+  AerialEstimate, AerialJob, AerialNumbers, AerialSegment, AerialSettings, AerialStore, CalibrationSource, Confidence,
 } from "./types.ts";
 
 /**
@@ -77,13 +77,20 @@ function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: 
 }
 
 export type NoDataReason = "address_not_found" | "address_imprecise" | "no_building" | "no_roof_area" | "too_far";
-const NO_DATA_TEXT: Record<NoDataReason, string> = {
+export const NO_DATA_TEXT: Record<NoDataReason, string> = {
   address_not_found: "Google could not find this address",
   address_imprecise: "Google could only place this address approximately",
   no_building: "Google has no roof data for this address",
   no_roof_area: "Google's roof data for this address has no usable area",
   too_far: "The closest building Google found is too far from this address",
 };
+/** "No aerial data" results where placing a pin on the roof is the fix (the building was not found where the address points). */
+export const PIN_OFFER_ERRORS: ReadonlySet<string> = new Set([NO_DATA_TEXT.too_far, NO_DATA_TEXT.address_imprecise, NO_DATA_TEXT.address_not_found, NO_DATA_TEXT.no_building]);
+
+/** Who may place a pin: an admin, a CSR, or the job's own estimator. */
+export function canPlacePin(actor: { id: string; role: string }, job: { estimatorId: string | null }): boolean {
+  return actor.role === "admin" || actor.role === "csr" || (actor.role === "estimator" && job.estimatorId !== null && job.estimatorId === actor.id);
+}
 const ERROR_TEXT: Record<GoogleErrorKind, string> = {
   auth: "Google rejected the API key", rate_limited: "Google is limiting requests", not_found: "Google has no data",
   bad_request: "Google rejected the request", server: "Google had a problem", network: "Could not reach Google",
@@ -91,10 +98,10 @@ const ERROR_TEXT: Record<GoogleErrorKind, string> = {
 
 /** Turn Google's building into the numbers we store, or say why it can't be used. Applies the correction factor. */
 export function summarize(
-  building: SolarBuilding, geo: GeocodeResult, correctionBps: number,
+  building: SolarBuilding, geo: GeocodeResult, correctionBps: number, opts: { skipDistance?: boolean } = {},
 ): { ok: true; numbers: AerialNumbers } | { ok: false; reason: NoDataReason } {
   const rooftop = geo.locationType === "ROOFTOP";
-  if (building.center) {
+  if (building.center && !opts.skipDistance) {
     const limit = rooftop ? MAX_DISTANCE_M.rooftop : MAX_DISTANCE_M.approximate;
     if (distanceMeters(geo, building.center) > limit) return { ok: false, reason: "too_far" };
   }
@@ -149,8 +156,13 @@ export type FetchDeps = {
  * A failed call is retried at most twice over the whole estimate; "not found" is never retried.
  *
  * `force` is the admin's "Fetch again": it ignores the appointment and an earlier result, nothing else.
+ * `pin` is a point a person chose on the satellite map ("Place pin on the roof"): it replaces any earlier result, skips the
+ * geocoding and the distance check (the person chose the building), and is saved on the property. A saved pin is also used
+ * by a later "Fetch again" instead of geocoding the address.
  */
-export async function fetchEstimateForJob(deps: FetchDeps, jobId: string, opts: { force?: boolean } = {}): Promise<FetchResult> {
+export async function fetchEstimateForJob(
+  deps: FetchDeps, jobId: string, opts: { force?: boolean; pin?: { lat: number; lng: number; by: string | null } } = {},
+): Promise<FetchResult> {
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let propertyId: string | null = null;
@@ -166,11 +178,14 @@ export async function fetchEstimateForJob(deps: FetchDeps, jobId: string, opts: 
     if (job.jobType === "condition_report") return { status: "skipped", reason: "condition_report" };
     // The estimate is a roof measurement and a roofing price: nothing is fetched (or billed by Google) for other trades.
     if (!job.divisions.includes("roofing")) return { status: "skipped", reason: "no_roofing" };
-    if (!opts.force && !job.appointmentAt) return { status: "skipped", reason: "no_appointment" };
+    if (!opts.force && !opts.pin && !job.appointmentAt) return { status: "skipped", reason: "no_appointment" };
     propertyId = job.propertyId;
     const at = now();
-    claimed = await deps.store.claim(propertyId, at, { staleBefore: new Date(at.getTime() - STALE_PENDING_MS), force: opts.force ?? false });
+    const savedPin = !opts.pin && opts.force ? (await deps.store.getEstimate(propertyId))?.pin ?? null : null;
+    claimed = await deps.store.claim(propertyId, at, { staleBefore: new Date(at.getTime() - STALE_PENDING_MS), force: (opts.force ?? false) || opts.pin !== undefined });
     if (!claimed) return { status: "skipped", reason: "already_has_one" };
+    if (opts.pin) await deps.store.savePin(propertyId, { lat: opts.pin.lat, lng: opts.pin.lng, by: opts.pin.by, at });
+    const pinned = opts.pin ?? savedPin;
 
     /** Runs one Google call, trying again on a passing failure while the estimate still has retries left. */
     const withRetry = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -191,14 +206,19 @@ export async function fetchEstimateForJob(deps: FetchDeps, jobId: string, opts: 
     };
 
     let geo: GeocodeResult;
-    try {
-      geo = await withRetry(() => client.geocode(`${job.street}, ${job.city}, ${job.state} ${job.zip}`));
-    } catch (e) {
-      if (e instanceof GoogleSolarError && e.kind === "not_found") return await noData("address_not_found");
-      throw e;
+    if (pinned) {
+      // A person clicked the house: no geocoding, and nothing to second-guess about the distance.
+      geo = { lat: pinned.lat, lng: pinned.lng, locationType: "ROOFTOP", partialMatch: false };
+    } else {
+      try {
+        geo = await withRetry(() => client.geocode(`${job.street}, ${job.city}, ${job.state} ${job.zip}`));
+      } catch (e) {
+        if (e instanceof GoogleSolarError && e.kind === "not_found") return await noData("address_not_found");
+        throw e;
+      }
+      // The middle of a street or a town is not this house: the closest building there would be someone else's.
+      if (geo.locationType !== "ROOFTOP" && geo.locationType !== "RANGE_INTERPOLATED") return await noData("address_imprecise");
     }
-    // The middle of a street or a town is not this house: the closest building there would be someone else's.
-    if (geo.locationType !== "ROOFTOP" && geo.locationType !== "RANGE_INTERPOLATED") return await noData("address_imprecise");
 
     let building: SolarBuilding;
     try {
@@ -207,7 +227,7 @@ export async function fetchEstimateForJob(deps: FetchDeps, jobId: string, opts: 
       if (e instanceof GoogleSolarError && e.kind === "not_found") return await noData("no_building");
       throw e;
     }
-    const summary = summarize(building, geo, settings.correctionBps);
+    const summary = summarize(building, geo, settings.correctionBps, { skipDistance: pinned !== null });
     if (!summary.ok) return await noData(summary.reason);
 
     // The picture is a nice-to-have: without it the numbers are still saved.
@@ -370,4 +390,26 @@ export type AerialPanelView = {
 export function panelState(estimate: AerialEstimate | null, enabled: boolean): AerialPanelView["state"] {
   if (!estimate) return enabled ? "none" : "off";
   return estimate.status === "ok" ? "ok" : estimate.status === "pending" ? "pending" : "no_data";
+}
+
+// ---------- Place pin on the roof ----------
+export type PinStart = { lat: number; lng: number; source: "pin" | "estimate" | "address" | "area" };
+
+/**
+ * Where the pin map first opens: the saved pin, else the saved estimate's building, else the geocoded address, else the
+ * town and zip (a rural address Google cannot place is exactly when a person needs this map). Null when Google
+ * cannot place even that or is not set up.
+ */
+export async function pinStartCenter(deps: { store: AerialStore; client: GoogleSolarClient | null }, job: AerialJob): Promise<PinStart | null> {
+  const est = await deps.store.getEstimate(job.propertyId);
+  if (est?.pin) return { lat: est.pin.lat, lng: est.pin.lng, source: "pin" };
+  if (est?.lat !== undefined && est.lng !== undefined) return { lat: est.lat, lng: est.lng, source: "estimate" };
+  if (!deps.client) return null;
+  for (const [address, source] of [[`${job.street}, ${job.city}, ${job.state} ${job.zip}`, "address"], [`${job.city}, ${job.state} ${job.zip}`, "area"]] as const) {
+    try {
+      const g = await deps.client.geocode(address);
+      return { lat: g.lat, lng: g.lng, source };
+    } catch { /* try the wider area */ }
+  }
+  return null;
 }

@@ -2,7 +2,7 @@ import { getDb } from "../db.ts";
 import { createGoogleSolarClient, googleSolarConfigFromEnv, type GoogleSolarClient } from "../../integrations/google-solar/client.ts";
 import { getAssemblyStore } from "../estimating/index.ts";
 import { getScopeStore } from "../scopes/index.ts";
-import { ballpark, fetchEstimateForJob, panelState, type AerialPanelView } from "./logic.ts";
+import { appointmentSummary, ballpark, fetchEstimateForJob, panelState, type AerialPanelView, type AerialSummary } from "./logic.ts";
 import { createPrismaAerialStore } from "./prisma-store.ts";
 import type { AerialJob, AerialStore } from "./types.ts";
 
@@ -50,4 +50,17 @@ export async function loadAerialPanel(job: AerialJob): Promise<AerialPanelView> 
     });
   }
   return { propertyId: job.propertyId, state: panelState(estimate, settings.enabled), estimate, ballpark: prices };
+}
+
+/** For the estimator's "My day": the aerial summary of each appointment's job that has one. A handful of jobs a day, so one lookup each. */
+export async function loadAerialSummaries(jobIds: string[]): Promise<Map<string, AerialSummary>> {
+  const out = new Map<string, AerialSummary>();
+  const store = getAerialStore();
+  for (const id of jobIds) {
+    const job = await store.getJob(id);
+    if (!job || !job.divisions.includes("roofing")) continue;
+    const s = appointmentSummary(await loadAerialPanel(job), job.divisions);
+    if (s) out.set(id, s);
+  }
+  return out;
 }

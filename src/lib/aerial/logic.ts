@@ -132,7 +132,7 @@ export type FetchResult =
   | { status: "ok"; attempts: number; hasImage: boolean }
   | { status: "no_data"; reason: NoDataReason; attempts: number }
   | { status: "error"; kind: GoogleErrorKind; attempts: number }
-  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "condition_report" | "no_appointment" | "already_has_one" };
+  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "condition_report" | "no_roofing" | "no_appointment" | "already_has_one" };
 
 export type FetchDeps = {
   store: AerialStore;
@@ -164,6 +164,8 @@ export async function fetchEstimateForJob(deps: FetchDeps, jobId: string, opts: 
     const job = await deps.store.getJob(jobId);
     if (!job) return { status: "skipped", reason: "not_found" };
     if (job.jobType === "condition_report") return { status: "skipped", reason: "condition_report" };
+    // The estimate is a roof measurement and a roofing price: nothing is fetched (or billed by Google) for other trades.
+    if (!job.divisions.includes("roofing")) return { status: "skipped", reason: "no_roofing" };
     if (!opts.force && !job.appointmentAt) return { status: "skipped", reason: "no_appointment" };
     propertyId = job.propertyId;
     const at = now();
@@ -345,6 +347,14 @@ export function calibration(sources: CalibrationSource[]): Calibration {
       eaves: perSq((s) => s.hoverEavesFt), rakes: perSq((s) => s.hoverRakesFt), ridgesHips: perSq((s) => s.hoverRidgesHipsFt), valleys: perSq((s) => s.hoverValleysFt),
     },
   };
+}
+
+/** What "My day" shows on an appointment: the squares and the ballpark range. Null unless there is a saved estimate and a roofing job. */
+export type AerialSummary = { squaresX10: number; lowCents: number; highCents: number; confidence: Confidence };
+export function appointmentSummary(view: AerialPanelView, divisions: readonly string[]): AerialSummary | null {
+  const e = view.estimate;
+  if (view.state !== "ok" || !e || !divisions.includes("roofing") || e.squaresX10 === undefined || !view.ballpark) return null;
+  return { squaresX10: e.squaresX10, lowCents: view.ballpark.lowCents, highCents: view.ballpark.highCents, confidence: e.confidence ?? "low" };
 }
 
 // ---------- What a screen shows ----------

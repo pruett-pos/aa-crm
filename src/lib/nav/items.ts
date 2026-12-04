@@ -41,6 +41,7 @@ const CATALOG: Def[] = [
   def("marketing", "/settings/marketing", en.nav.marketing, (r) => r === "admin"),
   def("products", "/settings/products", en.nav.products, (r) => r === "admin"),
   def("assemblies", "/settings/assemblies", en.nav.assemblies, (r) => r === "admin"),
+  def("aerial", "/settings/aerial", en.aerial.settings.title, (r) => r === "admin"),
   def("hover", "/settings/hover", en.nav.hover, (r) => r === "admin"),
   def("audit", "/settings/audit", en.nav.audit, (r) => r === "admin"),
 ];

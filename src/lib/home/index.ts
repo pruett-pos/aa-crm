@@ -10,6 +10,7 @@ export function getHomeStore(): HomeStore {
 
 import { getJobOverviewStore } from "../jobs/index.ts";
 import { getCommissionStore } from "../commission/index.ts";
+import { loadAerialSummaries } from "../aerial/index.ts";
 import { loadHome as load, type HomeView } from "./service.ts";
 import type { AuthUser } from "../auth/store.ts";
 
@@ -18,5 +19,6 @@ export function loadHomeFor(user: Pick<AuthUser, "id" | "role">, now: Date = new
   return load({
     home: getHomeStore(), overview: getJobOverviewStore(),
     commissionUnpaidCents: (id, through) => getCommissionStore().unpaidThrough(id, through),
+    aerialSummaries: loadAerialSummaries,
   }, user, now);
 }

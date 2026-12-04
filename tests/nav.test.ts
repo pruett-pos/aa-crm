@@ -34,6 +34,8 @@ test("menus follow the existing role checks", () => {
   assert.ok(keys("accounting").includes("payouts") && !keys("accounting").includes("schedule"));
   assert.ok(!keys("production_manager").includes("commissions"));
   assert.ok(!keys("crew_leader").includes("reports"));
+  assert.ok(keys("admin").includes("aerial"));
+  for (const r of ["csr", "estimator", "production_manager", "crew_leader", "accounting"] as const) assert.ok(!keys(r).includes("aerial"), `${r} has no aerial settings`);
 });
 
 test("activeKey picks the most specific item", () => {

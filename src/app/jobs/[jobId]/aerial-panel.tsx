@@ -11,7 +11,7 @@ const facing = (deg: number | null) => (deg === null ? "" : COMPASS[Math.round((
 
 /**
  * The property's aerial roof estimate: picture, numbers and (when roofing is on the job) the ballpark price range.
- * Shown to every signed-in user (decided by AL). The ballpark is the customer price only: no cost or margin.
+ * Shown on the job overview and scope page to anyone who can open the job (crew leaders get their own card without it). The ballpark is the customer price only: no cost or margin.
  */
 export async function AerialPanel({ job, isAdmin }: { job: AerialJob; isAdmin: boolean }) {
   const a = en.aerial;

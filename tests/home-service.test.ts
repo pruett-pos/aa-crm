@@ -109,3 +109,23 @@ test("csr: appointments across all estimators plus the review queue count; crew 
   assert.deepEqual(c.thisWeek, []);
   assert.ok(!JSON.stringify(c).includes("Pat"), "no customer names on the crew home");
 });
+
+test("estimator: appointments carry the aerial summary when there is one; other roles never ask for it", async () => {
+  const { deps, calls } = setup([facts(2)]);
+  const asked: string[][] = [];
+  deps.aerialSummaries = async (ids) => { asked.push(ids); return new Map([["j5", { squaresX10: 243, lowCents: 900_000, highCents: 1_500_000, confidence: "high" as const }]]); };
+  const est = await loadHome(deps, user("estimator", "est"), NOW);
+  if (est.kind !== "estimator") return assert.fail("estimator");
+  assert.deepEqual(est.appointments[0].aerial, { squaresX10: 243, lowCents: 900_000, highCents: 1_500_000, confidence: "high" });
+  assert.deepEqual(asked, [["j5"]]);
+  const csr = await loadHome(deps, user("csr"), NOW);
+  if (csr.kind !== "csr") return assert.fail("csr");
+  assert.equal(csr.appointments[0].aerial, undefined);
+  assert.equal(asked.length, 1, "CSR home did not ask for aerial data");
+  // A failing aerial lookup never breaks the home screen.
+  deps.aerialSummaries = async () => { throw new Error("db down"); };
+  const again = await loadHome(deps, user("estimator", "est"), NOW);
+  if (again.kind !== "estimator") return assert.fail("estimator");
+  assert.equal(again.appointments[0].aerial, undefined);
+  void calls;
+});

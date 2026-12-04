@@ -201,6 +201,10 @@ test("skips: paid Condition Reports, bookings with no appointment, the feature s
   const noAppointment = t.store.addJob({ appointmentAt: null });
   assert.deepEqual(await t.run(noAppointment.id), { status: "skipped", reason: "no_appointment" });
   assert.deepEqual(await t.run("nope"), { status: "skipped", reason: "not_found" });
+  const siding = t.store.addJob({ divisions: ["siding", "gutters"] });
+  assert.deepEqual(await t.run(siding.id), { status: "skipped", reason: "no_roofing" });
+  assert.deepEqual(await t.run(siding.id, { force: true }), { status: "skipped", reason: "no_roofing" }, "Fetch again does not bypass it");
+  assert.equal(await t.store.getEstimate(siding.propertyId), null, "nothing was claimed or saved");
   assert.deepEqual(await fetchEstimateForJob({ store: t.store, client: null }, t.job.id), { status: "skipped", reason: "not_configured" });
   t.store.settings.enabled = false;
   assert.deepEqual(await t.run(), { status: "skipped", reason: "disabled" });
@@ -456,7 +460,7 @@ test("contracts, scopes, measurements, material orders and work orders never rea
   const { readdirSync, readFileSync } = await import("node:fs");
   const lib = new URL("../src/lib/", import.meta.url).pathname;
   const offenders: string[] = [];
-  for (const dir of ["contracts", "scopes", "measurements", "estimating", "production", "workorders", "closeout", "payments"]) {
+  for (const dir of ["contracts", "scopes", "measurements", "estimating", "production", "workorders", "closeout", "payments", "crew", "queues"]) {
     for (const f of readdirSync(`${lib}${dir}`)) {
       if (/aerial|google-solar/i.test(readFileSync(`${lib}${dir}/${f}`, "utf8"))) offenders.push(`${dir}/${f}`);
     }
@@ -467,4 +471,17 @@ test("contracts, scopes, measurements, material orders and work orders never rea
     const src = readFileSync(`${lib}aerial/${f}`, "utf8");
     assert.ok(!/jobMeasurement\.(create|update|upsert)|saveScope|measurements\.insert/.test(src), `aerial/${f} must not write measurements or scopes`);
   }
+});
+
+// ---------- "My day" appointment line ----------
+test("appointmentSummary: squares, range and confidence only for a saved estimate on a roofing job", async () => {
+  const { appointmentSummary } = await import("../src/lib/aerial/logic.ts");
+  const ok = { propertyId: "p", state: "ok" as const, ballpark: { wastePct: 10, tiers: [], lowCents: 900_000, highCents: 1_500_000 },
+    estimate: { propertyId: "p", status: "ok" as const, attempts: 1, error: null, hasImage: true, fetchedAt: null, updatedAt: new Date(), squaresX10: 243, confidence: "medium" as const } };
+  assert.deepEqual(appointmentSummary(ok, ["roofing", "siding"]), { squaresX10: 243, lowCents: 900_000, highCents: 1_500_000, confidence: "medium" });
+  assert.equal(appointmentSummary(ok, ["siding"]), null, "no roofing");
+  assert.equal(appointmentSummary({ ...ok, ballpark: null }, ["roofing"]), null, "nothing to price");
+  assert.equal(appointmentSummary({ ...ok, state: "no_data" }, ["roofing"]), null, "no aerial data");
+  assert.equal(appointmentSummary({ ...ok, state: "pending" }, ["roofing"]), null);
+  assert.equal(appointmentSummary({ ...ok, state: "off", estimate: null }, ["roofing"]), null);
 });

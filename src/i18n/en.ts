@@ -80,16 +80,9 @@ export const en = {
     skipReasons: {
       disabled: "Aerial estimates are switched off in settings.", not_configured: "The Google Maps API key is not set on the server.",
       condition_report: "Condition reports do not get an aerial estimate.", already_has_one: "A fetch is already running for this property.",
-      not_found: "Job not found.", no_appointment: "This job has no appointment.",
+      not_found: "Job not found.", no_appointment: "This job has no appointment.", no_roofing: "Aerial estimates are only for jobs that include roofing.",
     },
-    jobTitle: (n: number) => `Job ${n}`,
-    appointment: "Appointment",
-    noAppointment: "No appointment booked",
-    address: "Property",
-    estimator: "Estimator",
-    unassigned: "Not assigned",
-    trades: "Trades",
-    stage: "Stage",
+    myDay: (squares: string, low: string, high: string, confidence: string) => `Aerial estimate, verify on site: ${squares} squares, ballpark ${low} to ${high} (${confidence} confidence)`,
     settings: {
       title: "Aerial estimates",
       help: "When a free inspection is booked, the CRM asks Google for the roof's area and pitch and saves a satellite picture, so the estimator has a first look before the visit. It is never used for a contract or a material order.",

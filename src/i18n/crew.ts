@@ -7,7 +7,7 @@ export const parseLang = (v: unknown): Lang => (v === "ru" ? "ru" : "en");
 
 type Widen<T> = T extends string ? string : T extends (...a: infer A) => string ? (...a: A) => string : { [K in keyof T]: Widen<T[K]> };
 /** en.crew plus the production page blocks, which are defined once (en.production, en.photos, en.workorders) and reused here. */
-const enAll = { ...en.crew, production: en.production, photos: en.photos, workorders: en.workorders };
+const enAll = { ...en.crew, production: en.production, photos: en.photos, workorders: en.workorders, roofus: en.roofus };
 export type CrewStrings = Widen<typeof enAll>;
 export type DeepPartial<T> = T extends (...a: never[]) => unknown ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
 

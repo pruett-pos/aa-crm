@@ -1,7 +1,7 @@
 // Roofus daily welcome: pure logic. The "day" is the company-time (America/Chicago) date, never the browser's or the server's.
-import { localDate } from "../commission/periods.ts";
+import { COMPANY_TZ, localDate } from "../commission/periods.ts";
 import { quoteByline, quoteForDate, type RoofusQuote } from "./quotes.ts";
-import { en } from "../../i18n/en.ts";
+import { crewStrings } from "../../i18n/crew.ts";
 
 export type Greeting = {
   /** Show the card: the person has not closed today's card yet. */
@@ -28,10 +28,25 @@ export function longDate(isoDate: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(new Date(`${isoDate}T00:00:00Z`));
 }
 
-export function greetingFor(a: { fullName: string; now: Date; seenOn: string | null; voice: boolean }): Greeting {
+export type DayPart = "morning" | "afternoon" | "evening";
+
+/** Company-time hour (0-23) of this moment, never the browser's or the server's clock. */
+export function companyHour(at: Date, tz: string = COMPANY_TZ): number {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(at)) % 24;
+}
+
+/** Morning before noon, afternoon from noon until 5 PM, evening from 5 PM, in company time. */
+export function dayPart(at: Date): DayPart {
+  const h = companyHour(at);
+  return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
+}
+
+export function greetingFor(a: { fullName: string; now: Date; seenOn: string | null; voice: boolean; lang?: string | null }): Greeting {
   const date = localDate(a.now);
   const quote = quoteForDate(date);
-  const title = en.roofus.goodMorning(firstName(a.fullName));
+  const r = crewStrings(a.lang).roofus;
+  const part = dayPart(a.now);
+  const title = (part === "morning" ? r.goodMorning : part === "afternoon" ? r.goodAfternoon : r.goodEvening)(firstName(a.fullName));
   const dateLabel = longDate(date);
   const byline = quoteByline(quote);
   return {

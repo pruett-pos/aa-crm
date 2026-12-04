@@ -83,6 +83,37 @@ export async function sendLoginLink(to: string, link: string): Promise<void> {
   if (error) throw new Error(`Resend failed: ${error.message}`);
 }
 
+/** Welcome email for a new user: where to sign in and the two ways to do it. No sign-in token is in it. */
+export function inviteEmailText(name: string, loginUrl: string): string {
+  return [
+    `Hello ${name},`,
+    "",
+    "You've been added to the A&A CRM. To sign in, open:",
+    "",
+    loginUrl,
+    "",
+    "Then either:",
+    "  1. Click \"Sign in with Google\" and choose your A&A work account, or",
+    "  2. Enter your work email and click \"Email me a sign-in link\". The link works once and expires in 15 minutes.",
+    "",
+    "There is no password. If you were not expecting this, ignore this email.",
+  ].join("\n");
+}
+
+/** Send the welcome email. With no RESEND_API_KEY (local dev) it is logged instead; in production a missing key is an error. */
+export async function sendInviteEmail(a: { to: string; name: string; loginUrl: string }): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    if (process.env.NODE_ENV === "production") throw new Error("RESEND_API_KEY is not set");
+    console.log(`[dev] invite for ${a.to}: ${a.loginUrl}`);
+    return;
+  }
+  const from = process.env.EMAIL_FROM;
+  if (!from) throw new Error("EMAIL_FROM is not set");
+  const { error } = await new Resend(apiKey).emails.send({ from, to: a.to, subject: "Welcome to the A&A CRM", text: inviteEmailText(a.name, a.loginUrl) });
+  if (error) throw new Error(`Resend failed: ${error.message}`);
+}
+
 /** Parse ALERT_EMAILS ("a@x.com, b@y.com") into a clean list. Anything that isn't shaped like an address is dropped. */
 export function parseAlertEmails(raw: string | undefined): string[] {
   return (raw ?? "").split(/[,;\s]+/).map((s) => s.trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));

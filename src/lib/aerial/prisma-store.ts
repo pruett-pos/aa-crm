@@ -11,7 +11,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 const SELECT = {
   propertyId: true, status: true, attempts: true, error: true, lat: true, lng: true, rawAreaSqft: true, correctionBps: true,
   roofAreaSqft: true, squaresX10: true, mainPitch: true, segmentCount: true, segments: true, imageryQuality: true,
-  imageryDate: true, confidence: true, imageMime: true, fetchedAt: true, updatedAt: true,
+  imageryDate: true, confidence: true, imageMime: true, fetchedAt: true, updatedAt: true, pinLat: true, pinLng: true, pinnedBy: true, pinnedAt: true,
 } as const;
 
 export function createPrismaAerialStore(db: PrismaClient): AerialStore {
@@ -36,7 +36,7 @@ export function createPrismaAerialStore(db: PrismaClient): AerialStore {
       const estimator = j.estimatorId ? await db.user.findUnique({ where: { id: j.estimatorId }, select: { fullName: true } }) : null;
       return {
         id: j.id, jobNumber: j.jobNumber, jobType: j.jobType as AerialJob["jobType"], stage: j.stage, divisions: j.divisions as Division[],
-        appointmentAt: j.appointmentAt, estimatorName: estimator?.fullName ?? null, propertyId: j.propertyId,
+        appointmentAt: j.appointmentAt, estimatorName: estimator?.fullName ?? null, estimatorId: j.estimatorId ?? null, propertyId: j.propertyId,
         street: j.property.street, city: j.property.city, state: j.property.state, zip: j.property.zip,
       };
     },
@@ -45,7 +45,9 @@ export function createPrismaAerialStore(db: PrismaClient): AerialStore {
       if (!UUID.test(propertyId)) return null;
       const r = await db.propertyAerialEstimate.findUnique({ where: { propertyId }, select: SELECT });
       if (!r) return null;
-      const base = { propertyId: r.propertyId, status: r.status as AerialStatus, attempts: r.attempts, error: r.error, hasImage: r.imageMime !== null, fetchedAt: r.fetchedAt, updatedAt: r.updatedAt };
+      const pinner = r.pinnedBy ? await db.user.findUnique({ where: { id: r.pinnedBy }, select: { fullName: true } }) : null;
+      const pin = r.pinLat !== null && r.pinLng !== null ? { lat: r.pinLat, lng: r.pinLng, byName: pinner?.fullName ?? null, at: r.pinnedAt } : null;
+      const base = { propertyId: r.propertyId, status: r.status as AerialStatus, attempts: r.attempts, error: r.error, hasImage: r.imageMime !== null, fetchedAt: r.fetchedAt, updatedAt: r.updatedAt, pin };
       if (r.status !== "ok" || r.rawAreaSqft === null || r.roofAreaSqft === null || r.squaresX10 === null || r.lat === null || r.lng === null) return base;
       return {
         ...base, lat: r.lat, lng: r.lng, rawAreaSqft: r.rawAreaSqft, correctionBps: r.correctionBps ?? 10_000, roofAreaSqft: r.roofAreaSqft,
@@ -86,6 +88,13 @@ export function createPrismaAerialStore(db: PrismaClient): AerialStore {
     async saveFailure(propertyId, a) {
       await db.propertyAerialEstimate.update({
         where: { propertyId }, data: { status: a.status, error: a.error.slice(0, 200), attempts: a.attempts, updatedAt: new Date() },
+      });
+    },
+
+    async savePin(propertyId, pin) {
+      await db.propertyAerialEstimate.update({
+        where: { propertyId },
+        data: { pinLat: pin.lat, pinLng: pin.lng, pinnedBy: pin.by && UUID.test(pin.by) ? pin.by : null, pinnedAt: pin.at },
       });
     },
 

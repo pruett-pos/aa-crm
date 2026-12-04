@@ -39,6 +39,8 @@ export type AerialEstimate = {
   hasImage: boolean;
   fetchedAt: Date | null;
   updatedAt: Date;
+  /** The point a person pinned on the satellite map, when one was. Survives "Fetch again". */
+  pin?: { lat: number; lng: number; byName: string | null; at: Date | null } | null;
 } & Partial<AerialNumbers>;
 
 /** Admin settings (one row). Percentages are basis points; lengths are tenths of a foot. */
@@ -66,6 +68,8 @@ export type AerialJob = {
   divisions: Division[];
   appointmentAt: Date | null;
   estimatorName: string | null;
+  /** The job's own estimator (user id), for the pin permission. */
+  estimatorId: string | null;
   propertyId: string;
   street: string;
   city: string;
@@ -99,6 +103,8 @@ export interface AerialStore {
   claim(propertyId: string, now: Date, opts: { staleBefore: Date; force: boolean }): Promise<boolean>;
   saveOk(propertyId: string, a: { numbers: AerialNumbers; raw: unknown; image: { data: Uint8Array; mime: string } | null; attempts: number; fetchedAt: Date }): Promise<void>;
   saveFailure(propertyId: string, a: { status: "no_data" | "error"; error: string; attempts: number; raw?: unknown }): Promise<void>;
+  /** Saves the chosen point on the property's estimate row (the row must exist: `claim` first). */
+  savePin(propertyId: string, pin: { lat: number; lng: number; by: string | null; at: Date }): Promise<void>;
   getImage(propertyId: string): Promise<{ data: Uint8Array; mime: string } | null>;
   calibrationSources(): Promise<CalibrationSource[]>;
 }

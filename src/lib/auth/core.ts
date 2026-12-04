@@ -44,6 +44,13 @@ export async function redeemLoginToken(
   if (!userId) return null;
   const user = await store.findUserById(userId);
   if (!user || !user.active) return null;
+  return createSessionForUser(store, user, now);
+}
+
+/** Start a session for a user who has already proven who they are (email link or Google). The caller checks `active`. */
+export async function createSessionForUser(
+  store: AuthStore, user: AuthUser, now: Clock = () => new Date(),
+): Promise<{ sessionToken: string; expiresAt: Date; user: AuthUser }> {
   const sessionToken = newSecret();
   const expiresAt = new Date(now().getTime() + SESSION_TTL_MS);
   await store.insertSession({ hash: hashSecret(sessionToken), userId: user.id, expiresAt });

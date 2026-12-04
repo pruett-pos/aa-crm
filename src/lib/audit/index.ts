@@ -60,7 +60,7 @@ export function getAuditStore(): AuditStore {
  * log it loudly but do not undo or fail the change the admin just made. (User changes are different: they are written
  * in the same database transaction as the change, see src/lib/users/.)
  */
-export async function recordAudit(actor: AuditActor, entry: AuditEntry, store: AuditStore = getAuditStore()): Promise<void> {
+export async function recordAudit(actor: AuditActor | null, entry: AuditEntry, store: AuditStore = getAuditStore()): Promise<void> {
   try {
     await store.record(actor, entry);
   } catch (e) {

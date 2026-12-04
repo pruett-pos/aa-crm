@@ -3,7 +3,9 @@ import { requireRole } from "@/lib/auth/index.ts";
 import { allow } from "@/lib/auth/rate-limit.ts";
 import { getUserAdminStore } from "@/lib/users/index.ts";
 import { userErrorResponse } from "@/lib/users/http.ts";
-import { addUser, listUsers } from "@/lib/users/service.ts";
+import { addUser, inviteUser, listUsers } from "@/lib/users/service.ts";
+import { sendInviteEmail } from "@/integrations/resend/index.ts";
+import { publicUrl } from "@/lib/public-url.ts";
 
 // Role: admin only (user management).
 export async function GET() {
@@ -28,7 +30,15 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "invalid_body" }, { status: 400 });
   try {
-    return Response.json({ user: await addUser(getUserAdminStore(), check.user, parsed.data) }, { status: 201 });
+    const store = getUserAdminStore();
+    let user = await addUser(store, check.user, parsed.data);
+    // Welcome email: best effort. The user exists either way; the result is saved on the user and shown on the Users screen.
+    let invite: { sent: boolean } | null = null;
+    if (user.active) {
+      const r = await inviteUser(store, check.user, user.id, { send: sendInviteEmail, loginUrl: publicUrl("/login", req).toString() }).catch(() => null);
+      if (r) { user = r.user; invite = { sent: r.sent }; }
+    }
+    return Response.json({ user, invite }, { status: 201 });
   } catch (e) {
     return userErrorResponse(e);
   }

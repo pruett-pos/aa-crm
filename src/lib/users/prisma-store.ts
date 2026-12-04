@@ -2,11 +2,11 @@ import type { PrismaClient } from "../../generated/prisma/client.ts";
 import type { AuditActor, AuditEntry } from "../audit/index.ts";
 import type { Division } from "../rules.ts";
 import type { Market } from "../leads/routing.ts";
-import { UserError } from "./service.ts";
+import { INVITE_ERROR_TEXT, UserError } from "./service.ts";
 import type { AdminUser, DivisionHolder, NewUserData, UserAdminStore, UserPatch } from "./types.ts";
 
 type Row = {
-  id: string; fullName: string; email: string; phone: string | null; role: AdminUser["role"]; market: Market | null; active: boolean; createdAt: Date; ownTruck: boolean; monthlyGoalCents: bigint | null;
+  id: string; fullName: string; email: string; phone: string | null; role: AdminUser["role"]; market: Market | null; active: boolean; createdAt: Date; ownTruck: boolean; monthlyGoalCents: bigint | null; inviteSentAt: Date | null; inviteError: string | null;
 };
 const UUID = /^[0-9a-f-]{36}$/i;
 const codeOf = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
@@ -55,6 +55,14 @@ export function createPrismaUserAdminStore(db: PrismaClient): UserAdminStore {
         if (codeOf(e) === "P2002") throw new UserError("duplicate_email", "Someone with that email already exists");
         throw e;
       }
+    },
+
+    async recordInvite(id, result, audit, actor) {
+      await db.$transaction(async (tx) => {
+        await tx.user.update({ where: { id }, data: result.ok ? { inviteSentAt: result.at, inviteError: null } : { inviteError: INVITE_ERROR_TEXT } });
+        await tx.auditLog.create({ data: { ...auditData(audit, id), actorId: actor.id, actorEmail: actor.email } });
+      });
+      return (await this.get(id))!;
     },
 
     async update(id, patch: UserPatch, change) {

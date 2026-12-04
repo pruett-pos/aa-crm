@@ -10,7 +10,7 @@ const DIVISIONS = ["roofing", "siding", "gutters", "windows_doors", "insulation"
 const roleLabel = (r: string) => (en.roles as Record<string, string>)[r] ?? r;
 const pretty = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-type U = { id: string; fullName: string; email: string; phone: string | null; role: string; market: string | null; active: boolean; divisions: string[]; ownTruck: boolean; monthlyGoalCents: number | null };
+type U = { id: string; fullName: string; email: string; phone: string | null; role: string; market: string | null; active: boolean; divisions: string[]; ownTruck: boolean; monthlyGoalCents: number | null; inviteSentAt: string | null; inviteError: string | null };
 type Form = { fullName: string; email: string; phone: string; role: string; market: string; divisions: string[]; ownTruck: boolean; goal: string };
 const empty: Form = { fullName: "", email: "", phone: "", role: "estimator", market: "", divisions: [], ownTruck: false, goal: "" };
 const formOf = (u: U): Form => ({ fullName: u.fullName, email: u.email, phone: u.phone ?? "", role: u.role, market: u.market ?? "", divisions: u.divisions, ownTruck: u.ownTruck, goal: u.monthlyGoalCents === null ? "" : String(u.monthlyGoalCents / 100) });
@@ -24,14 +24,14 @@ export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function call(url: string, method: "POST" | "PATCH", body: unknown): Promise<{ ok: boolean; user?: U }> {
+  async function call(url: string, method: "POST" | "PATCH", body: unknown): Promise<{ ok: boolean; user?: U; invite?: { sent: boolean } | null }> {
     setBusy(true);
     setMsg(null);
     const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    const out = ((await res?.json().catch(() => ({}))) ?? {}) as { user?: U; error?: string };
+    const out = ((await res?.json().catch(() => ({}))) ?? {}) as { user?: U; error?: string; invite?: { sent: boolean } | null };
     setBusy(false);
     if (!res?.ok) setMsg({ ok: false, text: errText(res?.status === 429 ? "rate_limited" : out.error) });
-    return { ok: !!res?.ok, user: out.user };
+    return { ok: !!res?.ok, user: out.user, invite: out.invite };
   }
   const put = (u: U) => setUsers((xs) => xs.map((x) => (x.id === u.id ? u : x)));
 
@@ -98,7 +98,7 @@ const goalOf = (f: Form): number | null | undefined => {
             if (r.ok && r.user) {
               setUsers((xs) => [...xs, r.user!]);
               setForm(empty);
-              setMsg({ ok: true, text: en.users.added(r.user.fullName) });
+              setMsg({ ok: true, text: r.invite ? (r.invite.sent ? en.users.addedInvited(r.user.fullName) : en.users.addedInviteFailed(r.user.fullName)) : en.users.added(r.user.fullName) });
             }
           }}>{busy ? en.users.saving : en.users.add}</button>
         </p>
@@ -132,9 +132,20 @@ const goalOf = (f: Form): number | null | undefined => {
                     </td>
                     <td>{roleLabel(u.role)}{u.role === "estimator" && <><br /><span className="muted">{u.ownTruck ? en.users.truckOwn : en.users.truckCompany}{" · "}{u.monthlyGoalCents === null ? en.users.goalNotSet : `$${(u.monthlyGoalCents / 100).toLocaleString("en-US")}/mo`}</span></>}{u.divisions.length > 0 && <><br /><span className="muted">{u.divisions.map(pretty).join(", ")}</span></>}</td>
                     <td>{u.market ? pretty(u.market) : "-"}</td>
-                    <td>{u.active ? en.users.active : en.users.inactive}</td>
+                    <td>
+                      {u.active ? en.users.active : en.users.inactive}
+                      <br /><span className={u.inviteError ? "error small-text" : "muted small-text"}>
+                        {u.inviteError ? en.users.inviteFailed : u.inviteSentAt ? en.users.inviteSent(new Date(u.inviteSentAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) : en.users.inviteNever}
+                      </span>
+                    </td>
                     <td>
                       <button type="button" disabled={busy} onClick={() => { setEdit(formOf(u)); setEditId(u.id); setMsg(null); }}>{en.users.edit}</button>{" "}
+                      {u.active && (
+                        <button type="button" disabled={busy} onClick={async () => {
+                          const r = await call(`/api/settings/users/${u.id}/invite`, "POST", {});
+                          if (r.ok && r.user) { put(r.user); setMsg({ ok: !!r.invite?.sent, text: r.invite?.sent ? en.users.inviteResent(u.fullName) : en.users.inviteFailed }); }
+                        }}>{en.users.resendInvite}</button>
+                      )}{" "}
                       {u.id !== meId && (
                         <button type="button" disabled={busy} onClick={async () => {
                           if (u.active && !window.confirm(en.users.confirmDeactivate(u.fullName))) return;

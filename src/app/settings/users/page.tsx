@@ -12,7 +12,7 @@ export default async function UsersPage() {
   if (!user) redirect("/login");
   if (user.role !== "admin") redirect("/");
 
-  const users = (await listUsers(getUserAdminStore(), user)).map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }));
+  const users = (await listUsers(getUserAdminStore(), user)).map((u) => ({ ...u, createdAt: u.createdAt.toISOString(), inviteSentAt: u.inviteSentAt ? u.inviteSentAt.toISOString() : null }));
   return (
     <>
       <p><Link href="/">{en.users.back}</Link></p>

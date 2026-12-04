@@ -11,7 +11,7 @@ import type { AdminUser, NewUserData, UserAdminStore, UserPatch } from "./types.
 export type UserErrorCode =
   | "forbidden" | "not_found" | "invalid_name" | "invalid_email" | "invalid_phone" | "invalid_role" | "invalid_market"
   | "invalid_division" | "market_required" | "duplicate_email" | "division_taken" | "cannot_change_own_role"
-  | "cannot_deactivate_self" | "cannot_change_own_email" | "not_a_manager" | "not_an_estimator" | "invalid_goal";
+  | "cannot_deactivate_self" | "cannot_change_own_email" | "not_a_manager" | "not_an_estimator" | "invalid_goal" | "user_inactive";
 
 export class UserError extends Error {
   code: UserErrorCode;
@@ -246,4 +246,36 @@ export async function changeUser(store: UserAdminStore, actor: AuthUser, id: str
 export async function listUsers(store: UserAdminStore, actor: AuthUser): Promise<AdminUser[]> {
   guard(actor);
   return store.list();
+}
+
+/** What the Users screen shows when an invite email fails. Never the email provider's own message. */
+export const INVITE_ERROR_TEXT = "The email could not be sent";
+
+export type InviteDeps = {
+  /** Sends the welcome email. Throws when it could not be sent. */
+  send: (a: { to: string; name: string; loginUrl: string }) => Promise<void>;
+  /** {APP_URL}/login */
+  loginUrl: string;
+  now?: () => Date;
+};
+
+/**
+ * Emails a welcome with the sign-in link ({APP_URL}/login) and how to sign in. Admin only; the person must exist and be active.
+ * The result (sent time, or a short fixed error) is saved on the user with an audit entry, and a failed email is never thrown:
+ * the caller (adding a user, "Resend invite") still succeeds and the Users screen shows what happened.
+ */
+export async function inviteUser(store: UserAdminStore, actor: AuthUser, id: string, deps: InviteDeps): Promise<{ user: AdminUser; sent: boolean }> {
+  guard(actor);
+  const target = await store.get(id);
+  if (!target) throw new UserError("not_found");
+  if (!target.active) throw new UserError("user_inactive", "Turn this person on before sending an invite");
+  const by = { id: actor.id, email: actor.email };
+  try {
+    await deps.send({ to: target.email, name: target.fullName, loginUrl: deps.loginUrl });
+  } catch {
+    const user = await store.recordInvite(id, { ok: false }, { action: "user.invite_failed", entityType: "user", summary: `Invite email to ${who(target)} could not be sent` }, by);
+    return { user, sent: false };
+  }
+  const user = await store.recordInvite(id, { ok: true, at: (deps.now ?? (() => new Date()))() }, { action: "user.invite_sent", entityType: "user", summary: `Sent an invite email to ${who(target)}` }, by);
+  return { user, sent: true };
 }

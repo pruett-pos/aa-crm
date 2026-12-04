@@ -1,6 +1,6 @@
 // Who sees which navigation items. Built only from the existing can()/hasRole() checks and each feature's own role
 // helper, so the menu never offers a screen the role cannot open. Pure and tested (tests/nav.test.ts).
-import { can, hasRole, type Role } from "../auth/roles.ts";
+import { hasRole, type Role } from "../auth/roles.ts";
 import { canTakeLeads } from "../leads/logic.ts";
 import { canManagePayouts } from "../commission/logic.ts";
 import { canSeeQueues } from "../queues/selection.ts";
@@ -36,15 +36,9 @@ const CATALOG: Def[] = [
   def("commissions", "/commissions", en.nav.commissions, (r) => hasRole(r, COMMISSION_ROLES)),
   def("payouts", "/commissions/payouts", en.nav.payouts, canManagePayouts),
   def("reports", "/reports", en.nav.reports, (r) => reportsFor(r).length > 0),
-  def("users", "/settings/users", en.nav.users, (r) => can(r, "manageUsers")),
-  def("commissionSettings", "/settings/commission", en.nav.commissionSettings, (r) => can(r, "manageCommissionSettings")),
-  def("marketing", "/settings/marketing", en.nav.marketing, (r) => r === "admin"),
-  def("products", "/settings/products", en.nav.products, (r) => r === "admin"),
-  def("assemblies", "/settings/assemblies", en.nav.assemblies, (r) => r === "admin"),
-  def("aerial", "/settings/aerial", en.aerial.settings.title, (r) => r === "admin"),
-  def("hover", "/settings/hover", en.nav.hover, (r) => r === "admin"),
-  def("audit", "/settings/audit", en.nav.audit, (r) => r === "admin"),
-  def("mySettings", "/settings/me", en.nav.mySettings, () => true),
+  def("settings", "/settings", en.nav.settings, (r) => r === "admin"),
+  // Admins reach My settings from the Settings page (a longer /settings/me href would otherwise win the highlight there).
+  def("mySettings", "/settings/me", en.nav.mySettings, (r) => r !== "admin"),
 ];
 
 /** Which items get a bottom tab for each role (the rest go under "More"). */

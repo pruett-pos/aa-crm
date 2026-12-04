@@ -197,11 +197,11 @@ export function createGoogleSolarClient(cfg: GoogleSolarConfig) {
       throw new GoogleSolarError("not_found", "Google has no roof data for this location");
     },
 
-    /** One satellite picture centered on the point (zoom 20, 640x640). */
-    async satelliteImage(lat: number, lng: number): Promise<{ data: Uint8Array; mime: string }> {
+    /** One satellite picture centered on the point (640x640; zoom 20 unless the pin picker asks for another). */
+    async satelliteImage(lat: number, lng: number, zoom: number = STATIC_MAP_ZOOM): Promise<{ data: Uint8Array; mime: string }> {
       const endpoint = "staticmap";
       const res = await get(endpoint, STATIC_MAP_URL, {
-        center: `${lat.toFixed(6)},${lng.toFixed(6)}`, zoom: String(STATIC_MAP_ZOOM), size: STATIC_MAP_SIZE, maptype: "satellite",
+        center: `${lat.toFixed(6)},${lng.toFixed(6)}`, zoom: String(zoom), size: STATIC_MAP_SIZE, maptype: "satellite",
       });
       const mime = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
       let data: Uint8Array;

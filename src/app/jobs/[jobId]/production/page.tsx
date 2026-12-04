@@ -5,7 +5,7 @@ import { hasRole } from "@/lib/auth/roles.ts";
 import { getProductionStore } from "@/lib/production/index.ts";
 import { ProductionError, productionView } from "@/lib/production/logic.ts";
 import { STAGES } from "@/lib/rules.ts";
-import { en } from "@/i18n/en.ts";
+import { crewStrings } from "@/i18n/crew.ts";
 import { PhotosPanel } from "./photos-panel.tsx";
 import { WorkOrderPanel } from "./workorder-panel.tsx";
 import { ProductionClient } from "./production-client.tsx";
@@ -27,21 +27,25 @@ export default async function ProductionPage({ params }: { params: Promise<{ job
     throw e;
   }
 
+  // Only crew leaders get the Russian toggle; everyone else reads English.
+  const lang = user.role === "crew_leader" ? (user.preferredLang ?? "en") : "en";
+  const L = crewStrings(lang);
+
   return (
     <>
-      <p className="noprint"><Link href={`/jobs/${view.job.id}`}>{en.jobOverview.backToJob(view.job.jobNumber)}</Link></p>
-      <h1>{en.production.pageTitle(view.job.jobNumber)}</h1>
+      <p className="noprint"><Link href={`/jobs/${view.job.id}`}>{L.production.backToJob(view.job.jobNumber)}</Link></p>
+      <h1>{L.production.pageTitle(view.job.jobNumber)}</h1>
       <p className="muted">
         {view.job.propertyAddress}
         {view.job.customerName && <> · {view.job.customerName}</>}
         {" · "}<StageBadge stage={view.job.stage} />
       </p>
       {STAGES.indexOf(view.job.stage as (typeof STAGES)[number]) >= STAGES.indexOf("closeout_punchlist") && (
-        <p className="noprint"><Link href={`/jobs/${view.job.id}/closeout`}>{en.closeout.openCloseout}</Link></p>
+        <p className="noprint"><Link href={`/jobs/${view.job.id}/closeout`}>{L.production.openCloseout}</Link></p>
       )}
-      <PhotosPanel jobId={view.job.id} />
-      <WorkOrderPanel jobId={view.job.id} />
-      <ProductionClient view={view} />
+      <PhotosPanel jobId={view.job.id} lang={lang} />
+      <WorkOrderPanel jobId={view.job.id} lang={lang} />
+      <ProductionClient view={view} lang={lang} />
     </>
   );
 }

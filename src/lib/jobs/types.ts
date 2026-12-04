@@ -8,6 +8,8 @@ export type JobOverviewData = {
   stage: string;
   divisions: Division[];
   needsReview: boolean;
+  /** Booked as "not sure": the estimator still has to say insurance or retail. */
+  jobTypeUnconfirmed?: boolean;
   estimatorId: string | null;
   estimatorName: string | null;
   productionManagerId: string | null;
@@ -35,4 +37,6 @@ export interface JobOverviewStore {
   pmDivisions(userId: string): Promise<Division[]>;
   /** Moves the job from one stage to another and records it in the stage history. False if the job is no longer in `from`. */
   advanceStage(jobId: string, from: string, to: string, actorId: string): Promise<boolean>;
+  /** Sets insurance or retail on a job booked as "not sure" and clears the flag. False if it was already confirmed. */
+  confirmJobType(jobId: string, jobType: "insurance" | "retail"): Promise<boolean>;
 }

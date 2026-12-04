@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   try {
     const r = await createLead(getLeadStore(), {
       actorId: check.user.id, customer: b.customer, property: b.property, market: b.market, jobType: b.jobType,
-      divisions: b.divisions, source: b.source, appointmentAt, overrideEstimatorId: b.overrideEstimatorId ?? null,
+      divisions: b.divisions, source: b.source, appointmentAt, overrideEstimatorId: b.overrideEstimatorId ?? null, booking: true,
     });
     ensureProjectBestEffort(r.jobId);   // never blocks or fails the lead
     return Response.json(r, { status: 201 });

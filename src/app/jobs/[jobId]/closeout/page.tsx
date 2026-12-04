@@ -25,7 +25,7 @@ export default async function CloseoutPage({ params }: { params: Promise<{ jobId
     throw e;
   }
 
-  const back = user.role === "crew_leader" ? { href: "/schedule", text: en.production.navSchedule } : { href: "/jobs", text: en.closeout.back };
+  const back = { href: `/jobs/${view.job.id}`, text: en.jobOverview.backToJob(view.job.jobNumber) };
   return (
     <>
       <p className="noprint"><Link href={back.href}>{back.text}</Link></p>

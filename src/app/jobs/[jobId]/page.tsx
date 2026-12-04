@@ -1,0 +1,108 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth/index.ts";
+import { getJobOverviewStore } from "@/lib/jobs/index.ts";
+import { getScopeStore } from "@/lib/scopes/index.ts";
+import { jobAccess } from "@/lib/jobs/access.ts";
+import { nextStep } from "@/lib/jobs/next-step.ts";
+import { balanceDueCents } from "@/lib/rules.ts";
+import { en } from "@/i18n/en.ts";
+import { StageBadge } from "@/app/stage-badge.tsx";
+import { AdvanceButton } from "./advance-button.tsx";
+
+const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+// The hub for one job. Who sees what comes from jobAccess (built from the same rights as the pages it links to):
+// crew leaders see the address and their trades only; money shows for admin, accounting and the job's own estimator.
+export default async function JobOverviewPage({ params }: { params: Promise<{ jobId: string }> }) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  const { jobId } = await params;
+
+  const store = getJobOverviewStore();
+  const job = await store.getOverview(jobId);
+  if (!job) notFound();
+  const pmDivisions = user.role === "production_manager" ? await store.pmDivisions(user.id) : [];
+  const managerIds = await getScopeStore().divisionManagerIds(job.divisions);
+  const access = jobAccess(user, job, managerIds, pmDivisions);
+  if (!access.canView) notFound(); // told it doesn't exist, as on the other job screens
+
+  const isCrew = user.role === "crew_leader";
+  const mine = isCrew ? job.trades.filter((t) => t.crewLeaderId === user.id) : job.trades;
+  const next = nextStep({ stage: job.stage, user: { id: user.id, role: user.role }, facts: job, pmDivisions });
+  const fullAddress = `${job.address.street}, ${job.address.city}, ${job.address.state} ${job.address.zip}`;
+  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress)}`;
+  const telUrl = job.customer.phone ? `tel:${job.customer.phone.replace(/[^\d+]/g, "")}` : null;
+  const contract = job.contractCents;
+
+  return (
+    <>
+      <p className="noprint"><Link href={isCrew ? "/schedule" : user.role === "csr" ? "/leads" : "/jobs"}>{isCrew ? en.production.navSchedule : user.role === "csr" ? en.leads.navList : en.jobOverview.backToJobs}</Link></p>
+      <h1>{en.jobOverview.title(job.jobNumber)}</h1>
+
+      {next ? (
+        <section className="next-step" aria-label={en.jobOverview.nextStep}>
+          <p className="next-step-kicker">{next.canAct ? en.jobOverview.nextStep : en.jobOverview.nextUp}</p>
+          {next.canAct && next.advanceTo ? (
+            <AdvanceButton jobId={job.id} to={next.advanceTo} label={next.label} />
+          ) : next.canAct && next.href ? (
+            <Link href={next.href} className="next-step-btn">{next.label}</Link>
+          ) : (
+            <>
+              <p className="next-step-label">{next.label}</p>
+              <p className="muted">{en.jobOverview.waitingOn(en.roles[next.ownedBy])}</p>
+            </>
+          )}
+        </section>
+      ) : (
+        <p className="muted next-step-none">{["lost", "cancelled_after_approval"].includes(job.stage) ? en.jobOverview.closedJob : en.jobOverview.nothingNext}</p>
+      )}
+
+      {access.tabs.length > 0 && (
+        <nav className="job-tabs noprint" aria-label={en.jobOverview.tabsLabel}>
+          {access.tabs.map((t) => <Link key={t.key} href={t.path} className="job-tab">{en.jobOverview.tabs[t.key]}</Link>)}
+        </nav>
+      )}
+
+      <div className="panel">
+        <dl>
+          {access.canSeeCustomer && (
+            <div><dt>{en.jobOverview.customer}</dt><dd>{job.customer.name}</dd></div>
+          )}
+          {access.canSeeCustomer && telUrl && (
+            <div><dt>{en.jobOverview.call}</dt><dd><a className="tap" href={telUrl}>{job.customer.phone}</a></dd></div>
+          )}
+          <div><dt>{en.jobOverview.address}</dt><dd><a className="tap" href={mapsUrl} target="_blank" rel="noopener noreferrer">{fullAddress}</a></dd></div>
+          <div><dt>{en.jobOverview.stage}</dt><dd><StageBadge stage={job.stage} /></dd></div>
+          <div><dt>{en.jobOverview.divisions}</dt><dd>{job.divisions.map((d) => en.leads.divisionNames[d]).join(", ")}</dd></div>
+          <div><dt>{en.jobOverview.jobType}</dt><dd>{en.jobs.types[job.jobType]}</dd></div>
+          {!isCrew && <div><dt>{en.jobOverview.estimator}</dt><dd>{job.estimatorName ?? en.jobOverview.unassigned}</dd></div>}
+        </dl>
+      </div>
+
+      {access.canSeeMoney && (
+        <div className="panel">
+          <dl>
+            <div><dt>{en.jobOverview.contractTotal}</dt><dd>{contract === null ? <span className="muted">{en.jobOverview.noContractYet}</span> : money(contract)}</dd></div>
+            <div><dt>{en.jobOverview.collected}</dt><dd>{money(job.collectedCents)}</dd></div>
+            {contract !== null && <div><dt>{en.jobOverview.balance}</dt><dd>{money(balanceDueCents(contract, job.collectedCents))}</dd></div>}
+          </dl>
+        </div>
+      )}
+
+      {mine.length > 0 && (
+        <div className="panel">
+          <h2>{en.jobOverview.installSchedule}</h2>
+          <dl>
+            {mine.map((t) => (
+              <div key={t.division}>
+                <dt>{en.leads.divisionNames[t.division]}</dt>
+                <dd>{en.jobOverview.tradeStatus[t.status as keyof typeof en.jobOverview.tradeStatus] ?? ""}{t.installDate ? ` · ${en.jobOverview.installOn} ${t.installDate}` : ""}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </>
+  );
+}

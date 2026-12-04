@@ -29,7 +29,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ job
 
   return (
     <>
-      <p className="noprint"><Link href={user.role === "crew_leader" ? "/schedule" : "/jobs"}>{user.role === "crew_leader" ? en.production.navSchedule : en.production.back}</Link></p>
+      <p className="noprint"><Link href={`/jobs/${view.job.id}`}>{en.jobOverview.backToJob(view.job.jobNumber)}</Link></p>
       <h1>{en.production.pageTitle(view.job.jobNumber)}</h1>
       <p className="muted">
         {view.job.propertyAddress}

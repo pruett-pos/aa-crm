@@ -11,6 +11,8 @@ export type NextStepFacts = {
   jobType: "retail" | "insurance" | "condition_report";
   estimatorId: string | null;
   needsReview: boolean;
+  /** Booked as "not sure" by the CSR: the estimator says insurance or retail first. */
+  jobTypeUnconfirmed?: boolean;
   /** Combined contract total across trades; null until a package is chosen. */
   contractCents: number | null;
   hasSpecialOrder: boolean;
@@ -34,6 +36,8 @@ export type NextStep = {
   canAct: boolean;
   /** The role that normally does this step. */
   ownedBy: Role;
+  /** Set when the step is answered on the page itself: pick insurance or retail (POST /api/jobs/[id]/job-type). */
+  confirmJobType?: boolean;
 };
 
 export type NextStepInput = {
@@ -62,6 +66,11 @@ export function nextStep({ stage, user, facts, pmDivisions = [] }: NextStepInput
     ({ label, href: canAct ? `${base}${path}` : null, advanceTo: null, canAct, ownedBy });
   const advance = (label: string, to: JobStage, ownedBy: Role): NextStep =>
     ({ label, href: null, advanceTo: to, canAct: canAdvanceStage(user, facts), ownedBy });
+
+  // A job booked as "not sure" needs its type settled before anything else: it decides the whole path (the insurance stages).
+  if (facts.jobTypeUnconfirmed && (stage === "appointment_set" || stage === "inspected")) {
+    return { label: "Confirm job type", href: null, advanceTo: null, canAct: staff, ownedBy: "estimator", confirmJobType: true };
+  }
 
   switch (stage as JobStage) {
     case "new_lead":

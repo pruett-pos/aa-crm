@@ -14,7 +14,7 @@ export class MemoryLeadStore implements LeadStore {
   history: { jobId: string; from: string | null; to: Stage; by: string | null }[] = [];
   events: { system: string; payload: unknown }[] = [];
   pms: PmRow[] = [];
-  estimators: { id: string; fullName: string }[] = [];
+  estimators: { id: string; fullName: string; market?: Market | null }[] = [];
   spend = new Map<string, number>();
   private seq = 0;
 
@@ -34,7 +34,20 @@ export class MemoryLeadStore implements LeadStore {
   }
   async getPmRows() { return this.pms; }
   async isActiveEstimator(id: string) { return this.estimators.some((e) => e.id === id); }
-  async listEstimators() { return this.estimators; }
+  async listEstimators() { return this.estimators.map((e) => ({ id: e.id, fullName: e.fullName, market: e.market ?? null })); }
+  async appointmentsBetween(from: Date, to: Date) {
+    return this.jobs
+      .filter((j) => j.estimatorId && j.appointmentAt && j.appointmentAt >= from && j.appointmentAt < to)
+      .map((j) => ({ estimatorId: j.estimatorId as string, at: j.appointmentAt as Date }));
+  }
+  async userNames(ids: string[]) {
+    const out: Record<string, string> = {};
+    for (const e of this.estimators) if (ids.includes(e.id)) out[e.id] = e.fullName;
+    for (const id of ids) if (!out[id]) out[id] = this.names[id] ?? "";
+    return out;
+  }
+  /** Names for non-estimators (PMs) in tests. */
+  names: Record<string, string> = {};
 
   private item(j: JobRec): LeadListItem {
     const p = this.properties.find((x) => x.id === j.propertyId)!;
@@ -113,6 +126,11 @@ export class MemoryLeadStore implements LeadStore {
         if (p) p.market = market;
       },
       async logEvent(system, payload) { self.events.push({ system, payload }); },
+      async estimatorAppointments(estimatorId, from, to) {
+        return self.jobs
+          .filter((j) => j.estimatorId === estimatorId && j.appointmentAt && j.appointmentAt >= from && j.appointmentAt < to)
+          .map((j) => j.appointmentAt as Date);
+      },
     };
     try {
       return await fn(tx);

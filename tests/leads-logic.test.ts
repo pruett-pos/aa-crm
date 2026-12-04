@@ -192,3 +192,73 @@ test("roles: only CSR and admin take leads", () => {
   assert.ok(canTakeLeads("csr") && canTakeLeads("admin"));
   for (const r of ["estimator", "production_manager", "crew_leader", "accounting"] as const) assert.ok(!canTakeLeads(r), r);
 });
+
+// ---------- Fast call intake (booking screen) ----------
+const slot = (hhmm: string) => new Date(`2026-10-07T${hhmm}:00-05:00`); // Wednesday, CDT
+const booking = (over: Partial<CreateLeadInput> = {}) => base({ booking: true, ...over });
+
+test("booking: 'not sure' is saved as retail and flagged for the estimator to confirm", async () => {
+  const s = setup();
+  await createLead(s, booking({ jobType: "unsure" }), now);
+  assert.equal(s.jobs[0].jobType, "retail");
+  assert.equal(s.jobs[0].jobTypeUnconfirmed, true);
+  await createLead(s, booking({ jobType: "insurance", customer: { ...newCaller, phone: "(417) 555-0123" } }), now);
+  assert.equal(s.jobs[1].jobType, "insurance");
+  assert.equal(s.jobs[1].jobTypeUnconfirmed, false);
+});
+
+test("booking: the lead source is required, with no default", async () => {
+  const s = setup();
+  assert.equal(await code(createLead(s, booking({ source: "" }), now)), "source_invalid");
+  assert.equal(await code(createLead(s, booking({ source: "carrier pigeon" }), now)), "source_invalid");
+  assert.equal(s.jobs.length, 0);
+});
+
+test("booking: the booked estimator wins over routing, but the division's PM stays on the job", async () => {
+  const s = setup();
+  const r = await createLead(s, booking({ customer: { existingId: "c-dana" }, property: { existingId: "p-dana" }, overrideEstimatorId: "est2", appointmentAt: slot("09:30") }), now);
+  assert.equal(r.route.via, "override");
+  assert.equal(s.jobs[0].estimatorId, "est2");
+  assert.equal(s.jobs[0].productionManagerId, "pm-siding");
+  assert.equal(s.customers.find((c) => c.id === "c-dana")?.lastEstimatorId, "est2", "next call goes to the estimator who was booked");
+});
+
+test("booking: a new caller needs a phone number; an existing customer does not", async () => {
+  const s = setup();
+  assert.equal(await code(createLead(s, booking({ customer: { firstName: "Pat", lastName: "Lee", email: "p@x.com" } }), now)), "phone_required");
+  assert.equal(await code(createLead(s, booking({ customer: { existingId: "c-dana" }, property: { existingId: "p-dana" } }), now)), "no error");
+});
+
+test("booking: the time must be one of the offered slot starts", async () => {
+  const s = setup();
+  assert.equal(await code(createLead(s, booking({ appointmentAt: slot("10:00"), overrideEstimatorId: "est1" }), now)), "slot_invalid");
+  assert.equal(await code(createLead(s, booking({ appointmentAt: new Date("2026-10-11T15:30:00-05:00"), overrideEstimatorId: "est1" }), now)), "slot_invalid"); // Sunday
+  assert.equal(await code(createLead(s, booking({ appointmentAt: slot("11:00"), overrideEstimatorId: "est1" }), now)), "no error");
+});
+
+test("booking: the same estimator cannot be booked twice for overlapping times; another estimator or time can", async () => {
+  const s = setup();
+  const one = (n: number, over: Partial<CreateLeadInput>) => booking({ customer: { ...newCaller, phone: `(417) 555-01${String(n).padStart(2, "0")}` }, ...over });
+  assert.equal(await code(createLead(s, one(10, { appointmentAt: slot("11:00"), overrideEstimatorId: "est1" }), now)), "no error");
+  assert.equal(await code(createLead(s, one(11, { appointmentAt: slot("11:00"), overrideEstimatorId: "est1" }), now)), "slot_taken");
+  assert.equal(await code(createLead(s, one(12, { appointmentAt: slot("11:00"), overrideEstimatorId: "est2" }), now)), "no error");
+  assert.equal(await code(createLead(s, one(13, { appointmentAt: slot("12:30"), overrideEstimatorId: "est1" }), now)), "no error", "back to back is fine");
+  assert.equal(s.jobs.length, 3, "the rejected booking created nothing");
+});
+
+test("booking: a slot_taken lead leaves no customer, property or job behind", async () => {
+  const s = setup();
+  await createLead(s, booking({ appointmentAt: slot("11:00"), overrideEstimatorId: "est1" }), now);
+  const before = [s.customers.length, s.properties.length, s.jobs.length, s.history.length];
+  await createLead(s, booking({ customer: { firstName: "New", lastName: "Person", phone: "(417) 555-0177" }, property: { street: "1 Other St", city: "Mtn View", zip: "65548" }, appointmentAt: slot("11:00"), overrideEstimatorId: "est1" }), now).catch(() => null);
+  assert.deepEqual([s.customers.length, s.properties.length, s.jobs.length, s.history.length], before);
+});
+
+test("slots data: the store reports each estimator's appointments and market for the grid", async () => {
+  const s = setup();
+  s.estimators = [{ id: "est1", fullName: "Estimator One", market: "springfield" }, { id: "est2", fullName: "Estimator Two" }];
+  await createLead(s, booking({ appointmentAt: slot("11:00"), overrideEstimatorId: "est1" }), now);
+  assert.deepEqual((await s.listEstimators()).map((e) => e.market), ["springfield", null]);
+  const rows = await s.appointmentsBetween(new Date("2026-10-07T00:00:00Z"), new Date("2026-10-08T00:00:00Z"));
+  assert.deepEqual(rows.map((r) => [r.estimatorId, r.at.toISOString()]), [["est1", "2026-10-07T16:00:00.000Z"]]);
+});

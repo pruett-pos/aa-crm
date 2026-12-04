@@ -11,6 +11,7 @@ import { en } from "@/i18n/en.ts";
 import { StageBadge } from "@/app/stage-badge.tsx";
 import { TakePhoto } from "./production/take-photo.tsx";
 import { AdvanceButton } from "./advance-button.tsx";
+import { JobTypeButtons } from "./job-type-buttons.tsx";
 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -46,7 +47,9 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
       {next ? (
         <section className="next-step" aria-label={en.jobOverview.nextStep}>
           <p className="next-step-kicker">{next.canAct ? en.jobOverview.nextStep : en.jobOverview.nextUp}</p>
-          {next.canAct && next.advanceTo ? (
+          {next.canAct && next.confirmJobType ? (
+            <JobTypeButtons jobId={job.id} />
+          ) : next.canAct && next.advanceTo ? (
             <AdvanceButton jobId={job.id} to={next.advanceTo} label={next.label} />
           ) : next.canAct && next.href ? (
             <Link href={next.href} className="next-step-btn">{next.label}</Link>

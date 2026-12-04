@@ -127,3 +127,22 @@ test("advance: only the allowed early moves, by admin or the job's estimator", (
   assert.deepEqual(checkAdvance(est, { stage: "scope_presented", jobType: "retail", estimatorId: "est" }, "contract_signed"), { ok: false, error: "not_allowed" });
   assert.equal(canAdvanceStage(U("production_manager"), { estimatorId: "est" }), false);
 });
+
+test("a job booked as 'not sure' asks the estimator to confirm the type before anything else", () => {
+  for (const stage of ["appointment_set", "inspected"]) {
+    const mine = step(stage, { jobTypeUnconfirmed: true })!;
+    assert.deepEqual([mine.label, mine.confirmJobType, mine.canAct, mine.href, mine.advanceTo], ["Confirm job type", true, true, null, null], stage);
+    assert.equal(nextStep({ stage, user: U("admin"), facts: facts({ jobTypeUnconfirmed: true }) })?.canAct, true, "admin can");
+    const other = nextStep({ stage, user: U("estimator", "someone-else"), facts: facts({ jobTypeUnconfirmed: true }) })!;
+    assert.deepEqual([other.canAct, other.ownedBy], [false, "estimator"], "another estimator sees who owns it");
+    assert.equal(nextStep({ stage, user: U("csr"), facts: facts({ jobTypeUnconfirmed: true }) })?.canAct, false);
+  }
+});
+
+test("once confirmed (or never unsure) the normal steps return; the flag only matters at appointment and inspection", () => {
+  assert.equal(step("appointment_set", { jobTypeUnconfirmed: false })?.label, "Start inspection");
+  assert.equal(step("inspected", { jobTypeUnconfirmed: false })?.label, "Build packages");
+  assert.equal(step("inspected", { jobType: "insurance", jobTypeUnconfirmed: false })?.label, "Record signed contingency agreement");
+  assert.equal(step("new_lead", { jobTypeUnconfirmed: true })?.label, "Book the appointment");
+  assert.equal(step("scope_presented", { jobTypeUnconfirmed: true })?.label, "Get contract signed");
+});

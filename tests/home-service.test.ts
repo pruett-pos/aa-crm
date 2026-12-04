@@ -40,6 +40,7 @@ function setup(factList: JobOverviewData[] = [], pmDivs: ("roofing" | "siding")[
     getOverviews: async (ids: string[]) => { calls.push("getOverviews"); return new Map(ids.flatMap((i) => (map.has(i) ? [[i, map.get(i)!] as const] : []))); },
     pmDivisions: async () => pmDivs,
     advanceStage: async () => true,
+    confirmJobType: async () => true,
   } as JobOverviewStore;
   const deps: HomeDeps = { home, overview, commissionUnpaidCents: async (id, through) => { calls.push(`commission:${id}:${through}`); return 123_400; } };
   return { deps, calls };

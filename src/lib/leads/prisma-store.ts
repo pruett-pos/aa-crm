@@ -71,7 +71,19 @@ export function createPrismaLeadStore(db: PrismaClient): LeadStore {
     },
     async listEstimators() {
       const rows = await db.user.findMany({ where: { role: "estimator", active: true }, orderBy: { fullName: "asc" } });
-      return rows.map((u) => ({ id: u.id, fullName: u.fullName }));
+      return rows.map((u) => ({ id: u.id, fullName: u.fullName, market: (u.market as Market | null) ?? null }));
+    },
+    async appointmentsBetween(from, to) {
+      const rows = await db.job.findMany({
+        where: { estimatorId: { not: null }, appointmentAt: { gte: from, lt: to }, stage: { not: "lost" } },
+        select: { estimatorId: true, appointmentAt: true },
+      });
+      return rows.flatMap((r) => (r.estimatorId && r.appointmentAt ? [{ estimatorId: r.estimatorId, at: r.appointmentAt }] : []));
+    },
+    async userNames(ids) {
+      const ok = ids.filter((i) => UUID.test(i));
+      const rows = ok.length ? await db.user.findMany({ where: { id: { in: ok } }, select: { id: true, fullName: true } }) : [];
+      return Object.fromEntries(rows.map((r) => [r.id, r.fullName]));
     },
     listReviewQueue: () => listJobs({ needsReview: true }, 100),
     listLeads: (limit) => listJobs({}, limit),
@@ -121,7 +133,7 @@ export function createPrismaLeadStore(db: PrismaClient): LeadStore {
             const row = await tx.job.create({
               data: {
                 propertyId: j.propertyId, jobType: j.jobType, divisions: j.divisions, stage: j.stage, source: j.source,
-                needsReview: j.needsReview, appointmentAt: j.appointmentAt, estimatorId: j.estimatorId,
+                needsReview: j.needsReview, jobTypeUnconfirmed: j.jobTypeUnconfirmed ?? false, appointmentAt: j.appointmentAt, estimatorId: j.estimatorId,
                 productionManagerId: j.productionManagerId, createdBy: j.createdBy,
               },
             });
@@ -150,6 +162,13 @@ export function createPrismaLeadStore(db: PrismaClient): LeadStore {
           },
           async updatePropertyMarket(propertyId, market) {
             await tx.property.update({ where: { id: propertyId }, data: { market } });
+          },
+          async estimatorAppointments(estimatorId, from, to) {
+            if (!UUID.test(estimatorId)) return [];
+            // One booking at a time per estimator: the lock is held until this transaction ends.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${estimatorId}))`;
+            const rows = await tx.job.findMany({ where: { estimatorId, appointmentAt: { gte: from, lt: to }, stage: { not: "lost" } }, select: { appointmentAt: true } });
+            return rows.flatMap((r) => (r.appointmentAt ? [r.appointmentAt] : []));
           },
           async logEvent(system, payload) {
             await tx.integrationEvent.create({ data: { system, direction: "in", status: "ok", payload: payload as object } });

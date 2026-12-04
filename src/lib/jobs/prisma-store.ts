@@ -24,7 +24,7 @@ export function createPrismaJobOverviewStore(db: PrismaClient): JobOverviewStore
       const punchTotal = punch.reduce((s, g) => s + g._count._all, 0);
       return {
         id: j.id, jobNumber: j.jobNumber, jobType: j.jobType, stage: j.stage, divisions: j.divisions as Division[],
-        needsReview: j.needsReview, estimatorId: j.estimatorId, estimatorName: estimator?.fullName ?? null,
+        needsReview: j.needsReview, jobTypeUnconfirmed: j.jobTypeUnconfirmed, estimatorId: j.estimatorId, estimatorName: estimator?.fullName ?? null,
         productionManagerId: j.productionManagerId,
         customer: { name: `${cust.firstName} ${cust.lastName}`.trim(), phone: cust.phone?.trim() || null },
         address: { street: j.property.street, city: j.property.city, state: j.property.state, zip: j.property.zip },
@@ -52,6 +52,12 @@ export function createPrismaJobOverviewStore(db: PrismaClient): JobOverviewStore
       if (!UUID.test(userId)) return [];
       const rows = await db.divisionManager.findMany({ where: { userId } });
       return [...new Set(rows.map((r) => r.division as Division))];
+    },
+
+    async confirmJobType(jobId, jobType) {
+      if (!UUID.test(jobId)) return false;
+      const r = await db.job.updateMany({ where: { id: jobId, jobTypeUnconfirmed: true }, data: { jobType, jobTypeUnconfirmed: false } });
+      return r.count > 0;
     },
 
     async advanceStage(jobId, from, to, actorId) {

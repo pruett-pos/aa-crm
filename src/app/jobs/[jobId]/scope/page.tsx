@@ -26,6 +26,7 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
     <>
       <p><Link href={`/jobs/${data.job.id}`}>{en.jobOverview.backToJob(data.job.jobNumber)}</Link></p>
       <h1>{en.scope.title(data.job.jobNumber)}</h1>
+      {data.canEdit && <p><Link className="button big" href={`/jobs/${data.job.id}/present`}>{en.present.openButton}</Link></p>}
       <MeasurementsPanel jobId={data.job.id} />
       <ScopeBuilder
         jobId={data.job.id}

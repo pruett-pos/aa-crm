@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { en } from "@/i18n/en.ts";
+import { postSignStep } from "@/lib/contracts/present.ts";
 import { SignaturePad, type SignaturePadHandle } from "./signature-pad.tsx";
 
 type Phase = "form" | "working" | "done";
 
-export function SigningForm(props: { jobId: string; documentId: string; customerName: string; customerEmail: string }) {
+export function SigningForm(props: { jobId: string; documentId: string; customerName: string; customerEmail: string; depositRequiredCents: number }) {
   const pad = useRef<SignaturePadHandle>(null);
   const [consent, setConsent] = useState(false);
   const [name, setName] = useState(props.customerName);
@@ -44,7 +45,13 @@ export function SigningForm(props: { jobId: string; documentId: string; customer
         <p>{en.contract.signedBody}</p>
         <p className={emailed ? "muted" : "error"}>{emailed ? en.contract.emailed : en.contract.emailFailed}</p>
         <p><a href={`/api/documents/${props.documentId}/file`} target="_blank" rel="noreferrer">{en.contract.downloadSigned}</a></p>
-        <p><Link href={`/jobs/${props.jobId}/scope`}>{en.contract.backToScope}</Link></p>
+        {postSignStep(props) === "deposit" && (
+          <>
+            <p>{en.contract.depositDueNow((props.depositRequiredCents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" }))}</p>
+            <p><Link className="button big" href={`/jobs/${props.jobId}/payments`}>{en.contract.takeDeposit}</Link></p>
+          </>
+        )}
+        <p><Link href={postSignStep(props) === "done" ? `/jobs/${props.jobId}` : `/jobs/${props.jobId}/scope`}>{postSignStep(props) === "done" ? en.contract.backToJob : en.contract.backToScope}</Link></p>
       </>
     );
   }

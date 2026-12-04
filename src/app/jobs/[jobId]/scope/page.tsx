@@ -46,6 +46,10 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
         chosen={Object.fromEntries((contract?.trades ?? []).map((t) => [t.division, t.selectedTier]))}
         defaultSquares={defaultSquares(latest?.roofAreaSqft)}
         locked={contract?.document?.status === "signed"}
+        latest={latest ? {
+          roofAreaSqft: latest.roofAreaSqft, facets: latest.facets, pitches: latest.pitches, ridgesHipsFt: latest.ridgesHipsFt, valleysFt: latest.valleysFt,
+          rakesFt: latest.rakesFt, eavesFt: latest.eavesFt, flashingFt: latest.flashingFt, stepFlashingFt: latest.stepFlashingFt, sidingAreaSqft: latest.sidingAreaSqft,
+        } : null}
       />
       {contract && <ContractPanel jobId={data.job.id} canEdit={data.canEdit} info={contract} />}
     </>

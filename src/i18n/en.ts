@@ -1061,6 +1061,8 @@ export const en = {
     needsMeasurement: "Needs measurement",
     enterOnSite: "Enter on site",
     blanksBlockSave: "Fill in the blank quantities before saving.",
+    saveFirst: "Save or discard your changes first.",
+    outOfDate: "out of date, see above",
     saveAll: "Save all packages",
     stale: (n: number) => `The measurements changed since these quantities were worked out. ${n} automatic quantities would change; typed-in (manual) quantities are kept.`,
     update: "Update quantities",

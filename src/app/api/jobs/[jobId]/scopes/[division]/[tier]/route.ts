@@ -6,6 +6,9 @@ import { ScopeInputError, canWriteScopes, computeScope, toView } from "@/lib/sco
 import { TIERS } from "@/lib/scopes/types.ts";
 import { DIVISIONS } from "@/lib/leads/types.ts";
 import type { Division } from "@/lib/rules.ts";
+import { MEASURE_KEYS } from "@/lib/estimating/templates.ts";
+import { jobMeasurements, recomputeAutoItems } from "@/lib/estimating/scope-auto.ts";
+import { getMeasurementStore } from "@/lib/measurements/index.ts";
 
 type Ctx = { params: Promise<{ jobId: string; division: string; tier: string }> };
 
@@ -18,6 +21,12 @@ const Item = z.object({
   unitCostCents: z.number().int().optional(),
   color: z.string().max(60).optional(),
   unit: z.string().max(12).optional(),
+  // A line filled from a template: its formula, and whether the estimator typed over the worked-out quantity.
+  auto: z.object({
+    measureKey: z.enum(MEASURE_KEYS), factor: z.number().finite(), factorOp: z.enum(["per", "covers"]),
+    wasteBps: z.number().int(), rounding: z.enum(["up", "two_decimals"]),
+  }).nullable().optional(),
+  manual: z.boolean().optional(),
 });
 const Body = z.object({
   title: z.string().min(1).max(120),
@@ -49,8 +58,12 @@ export async function PUT(req: Request, { params }: Ctx) {
   }
 
   try {
+    // Automatic quantities are worked out again here from the job's newest Hover / typed-in measurements.
+    const items = parsed.data.items.some((i) => i.auto && !i.manual)
+      ? recomputeAutoItems(parsed.data.items, await jobMeasurements({ measurements: getMeasurementStore() }, job.id))
+      : parsed.data.items;
     const computed = computeScope(
-      { ...parsed.data, division: division as Division, tier: tier as (typeof TIERS)[number] },
+      { ...parsed.data, items, division: division as Division, tier: tier as (typeof TIERS)[number] },
       await store.listProducts(), job.divisions,
     );
     const saved = await store.saveScope(job.id, computed);

@@ -247,3 +247,25 @@ export function readyItems(items: DraftLine[]): ScopeItemInput[] {
     return { ...rest, quantity: rest.quantity! };
   });
 }
+
+// ---------- Refreshing scope lines when the measurements change ----------
+export type RefreshItem = { auto?: AutoSpec | null; manual?: boolean; quantity: number; description: string };
+export type RefreshChange = { index: number; label: string; from: number; to: number | null; kind: "changed" | "removed" | "missing" };
+
+/**
+ * What a refresh does to a scope's lines: automatic lines (not typed over) take the quantity the latest measurements give;
+ * a line that is no longer needed (measured zero) is removed; a line whose measurement is now missing keeps its quantity
+ * and is reported. Manual and hand-typed lines are never touched. `quantities[i]` null = remove that line.
+ */
+export function planRefresh(items: RefreshItem[], m: Measurements | null): { quantities: (number | null)[]; changes: RefreshChange[] } {
+  const changes: RefreshChange[] = [];
+  const quantities = items.map((it, index): number | null => {
+    if (!it.auto || it.manual) return it.quantity;
+    const r = autoQuantity(it.auto, m, null);
+    if (r.status === "needs_measurement") { changes.push({ index, label: it.description, from: it.quantity, to: it.quantity, kind: "missing" }); return it.quantity; }
+    if (r.status === "not_needed") { changes.push({ index, label: it.description, from: it.quantity, to: null, kind: "removed" }); return null; }
+    if (r.quantity !== it.quantity) changes.push({ index, label: it.description, from: it.quantity, to: r.quantity, kind: "changed" });
+    return r.quantity;
+  });
+  return { quantities, changes };
+}

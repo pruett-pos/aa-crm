@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { en } from "@/i18n/en.ts";
 import { can, type Role } from "@/lib/auth/roles.ts";
 import { computeScope } from "@/lib/scopes/service.ts";
@@ -12,8 +13,18 @@ import { Stepper } from "./stepper.tsx";
 import { ProductPicker } from "@/app/components/product-picker.tsx";
 import { DIVISIONS } from "@/lib/leads/types.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS, commissionRateBps, type Division } from "@/lib/rules.ts";
+import { autoQuantity, planRefresh, type AutoSpec, type DraftLine, type RefreshChange } from "@/lib/estimating/templates.ts";
+import type { FillResult } from "@/lib/estimating/scope-auto.ts";
+import type { Measurements } from "@/lib/measurements/types.ts";
 
-type Line = { kind: LineKind; productId: string; description: string; quantity: string; unitCost: string; color: string; unit: string };
+/**
+ * One line as typed. `auto`: the line came from a template and its quantity is worked out from the measurements;
+ * `manual`: the estimator typed over that quantity (kept when measurements change). `site`: "enter on site" (no default).
+ */
+type Line = {
+  kind: LineKind; productId: string; description: string; quantity: string; unitCost: string; color: string; unit: string;
+  auto: AutoSpec | null; manual: boolean; site: boolean;
+};
 type Draft = { title: string; targetPct: string; lines: Line[] };
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -30,7 +41,17 @@ function draftFrom(view: ScopeView | undefined, tier: Tier): Draft {
       kind: i.kind, productId: i.productId ?? "", description: i.kind === "material" ? "" : i.description,
       quantity: String(i.quantity), unitCost: i.kind === "material" ? "" : ((i.unitCostCents ?? 0) / 100).toFixed(2),
       color: i.color ?? "", unit: i.kind === "material" ? "" : i.unit ?? "",
+      auto: i.auto ?? null, manual: i.manual === true, site: false,
     })),
+  };
+}
+
+/** A line from "Start from template" as the builder holds it. A blank quantity stays blank. */
+function lineFromTemplate(i: DraftLine): Line {
+  return {
+    kind: i.kind, productId: i.productId ?? "", description: i.kind === "material" ? "" : i.description ?? "",
+    quantity: i.quantity === null ? "" : String(i.quantity), unitCost: i.kind === "material" ? "" : ((i.unitCostCents ?? 0) / 100).toFixed(2),
+    color: "", unit: i.kind === "material" ? "" : i.unit ?? "", auto: i.auto, manual: false, site: i.status === "enter_on_site",
   };
 }
 
@@ -44,6 +65,7 @@ function toInput(d: Draft): { targetMarginBps: number; items: ScopeItemInput[] }
         ? { productId: l.productId }
         : { description: l.description, unitCostCents: Math.round(parseFloat(l.unitCost || "0") * 100), ...(l.unit.trim() ? { unit: l.unit.trim() } : {}) }),
       quantity: parseFloat(l.quantity),
+      ...(l.auto ? { auto: l.auto, manual: l.manual } : {}),
     })),
   };
 }
@@ -58,8 +80,11 @@ export function ScopeBuilder(props: {
   locked: boolean;
   /** Squares (with the default waste) from the saved roof measurement; pre-fills new roofing material lines. */
   defaultSquares: number | null;
+  /** The job's newest Hover or typed-in measurements (from the measurement store only), or null. */
+  latest: Measurements | null;
 }) {
-  const { jobId, canEdit, role, products, commissionOwnTruck, divisions, chosen, locked, defaultSquares } = props;
+  const { jobId, canEdit, role, products, commissionOwnTruck, divisions, chosen, locked, defaultSquares, latest } = props;
+  const tt = en.templates;
   const router = useRouter();
   const showMargin = can(role, "seeScopeMargin");
 
@@ -92,7 +117,7 @@ export function ScopeBuilder(props: {
     update({ lines: draft.lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) });
   const addLine = (kind: LineKind) =>
     update({ lines: [...draft.lines, {
-      kind, productId: "", description: "", unitCost: "", color: "", unit: "",
+      kind, productId: "", description: "", unitCost: "", color: "", unit: "", auto: null, manual: false, site: false,
       quantity: kind === "material" && division === "roofing" && defaultSquares !== null && !draft.lines.some((l) => l.kind === "material") ? String(defaultSquares) : "1",
     }] });
 
@@ -109,18 +134,98 @@ export function ScopeBuilder(props: {
     }
   }, [canEdit, draft, tier, division, knownList]);
 
-  async function save() {
-    setStatus("saving");
-    const res = await fetch(`/api/jobs/${jobId}/scopes/${division}/${tier}`, {
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** Save one package (by key). Returns whether it worked. */
+  async function saveKey(k: string): Promise<boolean> {
+    const t = k.split(":")[1] as Tier;
+    const d = drafts[k] ?? draftFrom(savedMap[k], t);
+    const res = await fetch(`/api/jobs/${jobId}/scopes/${division}/${t}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: draft.title, ...toInput(draft) }),
-    });
-    if (!res.ok) return setStatus("failed");
+      body: JSON.stringify({ title: d.title, ...toInput(d) }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      const out = ((await res?.json().catch(() => ({}))) ?? {}) as { message?: string };
+      setSaveError(out.message ?? null);
+      return false;
+    }
     const view = (await res.json()) as ScopeView;
-    setSavedMap((m) => ({ ...m, [key]: view }));
+    setSavedMap((m) => ({ ...m, [k]: view }));
+    setDrafts((ds) => { const { [k]: _gone, ...rest } = ds; void _gone; return rest; });
+    return true;
+  }
+  async function save() {
+    setStatus("saving");
+    setSaveError(null);
+    if (!(await saveKey(key))) return setStatus("failed");
     setStatus("saved");
     router.refresh(); // saving a chosen package voids that trade's choice and any unsigned contract
+  }
+  const unsavedKeys = Object.keys(drafts).filter((k) => k.startsWith(`${division}:`));
+  const hasBlank = (d: Draft) => d.lines.some((l) => l.quantity.trim() === "");
+  async function saveAll() {
+    setStatus("saving");
+    setSaveError(null);
+    for (const k of unsavedKeys) if (!(await saveKey(k))) return setStatus("failed");
+    setStatus("saved");
+    router.refresh();
+  }
+
+  // ---------- Templates ----------
+  const [tmplMsg, setTmplMsg] = useState<{ ok: boolean; text: string; left?: string[] } | null>(null);
+  function addFromTemplate(r: FillResult) {
+    setKnown((k) => ({ ...k, ...Object.fromEntries(r.products.map((p) => [p.id, p])) }));
+    setDrafts((ds) => {
+      const next = { ...ds };
+      for (const t of r.tiers) {
+        const k = keyOf(division, t.tier);
+        const cur = next[k] ?? draftFrom(savedMap[k], t.tier);
+        next[k] = { ...cur, title: cur.lines.length === 0 && r.template.tiered ? t.title : cur.title, lines: [...cur.lines, ...t.items.map(lineFromTemplate)] };
+      }
+      return next;
+    });
+    if (r.tiers.length > 0 && !r.tiers.some((t) => t.tier === tier)) setTier(r.tiers[0].tier);
+    setStatus("idle");
+    const n = r.tiers.reduce((s, t) => s + t.items.length, 0);
+    setTmplMsg({
+      ok: true,
+      text: [tt.added(n, r.template.name), r.measurements ? "" : tt.noMeasurements].filter(Boolean).join(" "),
+      left: r.leftOut.map((l) => `${en.scope.tiers[l.tier]}: ${l.label} (${tt.leftReason[l.reason] ?? l.reason})`),
+    });
+  }
+  async function saveAsMine() {
+    const name = window.prompt(tt.saveAsMineName, tradeName(division));
+    if (!name?.trim()) return;
+    const res = await fetch(`/api/jobs/${jobId}/scopes/${division}/save-template`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim() }),
+    }).catch(() => null);
+    const out = ((await res?.json().catch(() => ({}))) ?? {}) as { error?: string; message?: string; template?: { name: string } };
+    setTmplMsg(res?.ok ? { ok: true, text: tt.savedAsMine(out.template?.name ?? name) } : { ok: false, text: out.error === "invalid_template" && out.message ? out.message : tt.errors[out.error ?? ""] ?? tt.errors.generic });
+  }
+
+  // ---------- Measurements changed since automatic quantities were worked out ----------
+  const pending = useMemo(() => {
+    if (!latest) return 0;
+    return Object.values(savedMap).reduce((n, v) => n + planRefresh(v.items, latest).changes.filter((c) => c.kind !== "missing").length, 0);
+  }, [savedMap, latest]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshOut, setRefreshOut] = useState<{ ok: boolean; lines: string[] } | null>(null);
+  async function refreshQuantities() {
+    setRefreshing(true);
+    setRefreshOut(null);
+    const res = await fetch(`/api/jobs/${jobId}/scopes/refresh-quantities`, { method: "POST" }).catch(() => null);
+    const out = ((await res?.json().catch(() => ({}))) ?? {}) as { error?: string; message?: string; changes?: (RefreshChange & { division: string; tier: Tier })[] };
+    if (!res?.ok) {
+      setRefreshing(false);
+      return setRefreshOut({ ok: false, lines: [out.message && out.error === "invalid_template" ? out.message : tt.errors[out.error ?? ""] ?? tt.errors.generic] });
+    }
+    const where = (c: { division: string; tier: Tier }) => `${tradeName(c.division)} ${en.scope.tiers[c.tier]}`;
+    const lines = (out.changes ?? []).map((c) => `${where(c)} · ${c.kind === "changed" ? tt.changeLine(c.label, String(c.from), String(c.to)) : c.kind === "removed" ? tt.removedLine(c.label) : tt.missingLine(c.label)}`);
+    const fresh = await fetch(`/api/jobs/${jobId}/scopes`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { scopes?: ScopeView[] } | null;
+    if (fresh?.scopes) setSavedMap(Object.fromEntries(fresh.scopes.map((v) => [keyOf(v.division, v.tier), v])));
+    setRefreshing(false);
+    setRefreshOut({ ok: true, lines: lines.length ? lines : [tt.upToDate] });
+    router.refresh();
   }
 
   async function selectThis() {
@@ -193,6 +298,30 @@ export function ScopeBuilder(props: {
       {!canEdit && <p className="muted">{en.scope.readOnly}</p>}
       {!canEdit && !saved && <p className="muted">{en.scope.noScopeYet}</p>}
 
+      {canEdit && !locked && pending > 0 && (
+        <div className="panel warn-panel" role="status">
+          <p className="warn">{tt.stale(pending)}</p>
+          <button type="button" className="secondary small" disabled={refreshing || Object.keys(drafts).length > 0} onClick={refreshQuantities}>{refreshing ? tt.updating : tt.update}</button>
+          {Object.keys(drafts).length > 0 && <span className="muted small-text"> {tt.saveFirst}</span>}
+        </div>
+      )}
+      {refreshOut && (
+        <div className={refreshOut.ok ? "ok" : "error"} role="status">
+          {refreshOut.ok && <p>{tt.updated}</p>}
+          <ul className="list small-text">{refreshOut.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        </div>
+      )}
+
+      {canEdit && !locked && (
+        <TemplatePicker jobId={jobId} division={division} tier={tier} onAdd={addFromTemplate} />
+      )}
+      {tmplMsg && (
+        <div className={tmplMsg.ok ? "ok" : "error"} role="status">
+          <p>{tmplMsg.text}</p>
+          {tmplMsg.left && tmplMsg.left.length > 0 && (<><p className="muted small-text">{tt.leftOut(tmplMsg.left.length)}</p><ul className="list small-text">{tmplMsg.left.map((l, i) => <li key={i}>{l}</li>)}</ul></>)}
+        </div>
+      )}
+
       {canEdit ? (
         <>
           <div className="grid2">
@@ -235,7 +364,9 @@ export function ScopeBuilder(props: {
                       )}
                     </td>
                     <td>
-                      <Stepper label={en.scope.quantity} value={l.quantity} step={l.unit === "sq" || l.kind === "material" ? 0.5 : 1} onChange={(v) => setLine(i, { quantity: v })} />
+                      <Stepper label={en.scope.quantity} value={l.quantity} step={l.unit === "sq" || l.kind === "material" ? 0.5 : 1} onChange={(v) => setLine(i, { quantity: v, manual: l.auto ? true : l.manual })} />
+                      <QtyNote line={l} latest={latest} unit={l.kind === "material" ? known[l.productId]?.unit ?? null : l.unit || null}
+                        onReset={(q) => setLine(i, { quantity: String(q), manual: false })} />
                       {l.kind !== "material" && (
                         <input aria-label={en.scope.unitLabel} placeholder="ea" maxLength={8} size={4} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} />
                       )}
@@ -290,19 +421,110 @@ export function ScopeBuilder(props: {
         <div className="panel"><dl><div><dt>{en.scope.salePrice}</dt><dd>{money(saved.saleCents)}</dd></div></dl></div>
       )}
 
+      {canEdit && !locked && hasBlank(draft) && <p className="warn">{tt.blanksBlockSave}</p>}
       {canEdit && !locked && (
         <div className="row">
-          <button onClick={save} disabled={status === "saving"}>{status === "saving" ? en.scope.saving : en.scope.save}</button>
+          <button onClick={save} disabled={status === "saving" || hasBlank(draft)}>{status === "saving" ? en.scope.saving : en.scope.save}</button>
+          {unsavedKeys.length > 1 && (
+            <button className="secondary" onClick={saveAll} disabled={status === "saving" || unsavedKeys.some((k) => hasBlank(drafts[k]))}>{tt.saveAll}</button>
+          )}
+          {Object.values(savedMap).some((v) => v.division === division && v.items.length > 0) && (
+            <button className="secondary" onClick={saveAsMine}>{tt.saveAsMine}</button>
+          )}
+          <Link className="small-text" href="/settings/templates">{tt.manage}</Link>
           {saved && selectedTier !== tier && (
             <button className="secondary" onClick={selectThis}>{en.contract.selectPackage}</button>
           )}
           {selectedTier === tier && <span className="badge">{en.contract.selected}</span>}
           {status === "saved" && <span className="muted">{en.scope.saved}</span>}
-          {status === "failed" && <span className="error">{en.scope.saveFailed}</span>}
+          {status === "failed" && <span className="error">{saveError ?? en.scope.saveFailed}</span>}
           {selectFailed && <span className="error">{en.contract.selectFailed}</span>}
         </div>
       )}
       {canEdit && locked && <p className="muted">{en.contract.locked}</p>}
     </div>
+  );
+}
+
+/** Under an automatic quantity: how it was worked out, or "Manual" with a way back, or what is missing. */
+function QtyNote({ line: l, latest, unit, onReset }: { line: Line; latest: Measurements | null; unit: string | null; onReset: (q: number) => void }) {
+  const tt = en.templates;
+  if (l.site && l.quantity.trim() === "") return <div className="warn small-text">{tt.enterOnSite}</div>;
+  if (!l.auto) return null;
+  const r = autoQuantity(l.auto, latest, unit);
+  if (l.manual) {
+    return (
+      <div className="small-text">
+        <span className="badge">{tt.manual}</span>{" "}
+        {r.status === "ok" && r.quantity !== null && (
+          <button type="button" className="link small-text" onClick={() => onReset(r.quantity!)}>{tt.resetToAuto(String(r.quantity))}</button>
+        )}
+      </div>
+    );
+  }
+  if (r.status === "needs_measurement") return <div className="warn small-text">{tt.needsMeasurement}</div>;
+  const outOfDate = l.quantity.trim() !== "" && (r.status === "not_needed" || (r.status === "ok" && Number(l.quantity) !== r.quantity));
+  return <div className="muted small-text">{tt.auto}: {r.explain}{outOfDate ? ` · ${tt.outOfDate}` : ""}</div>;
+}
+
+type TemplateRow = { id: string; name: string; ownerId: string | null; tiered: boolean };
+
+/** "Start from template": the templates for this trade, searchable by name. Adding appends lines; nothing is saved yet. */
+function TemplatePicker({ jobId, division, tier, onAdd }: { jobId: string; division: string; tier: Tier; onAdd: (r: FillResult) => void }) {
+  const tt = en.templates;
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<TemplateRow[] | null>(null);
+  const [q, setQ] = useState("");
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setList(null); setPick("");
+    let live = true;
+    fetch(`/api/templates?division=${encodeURIComponent(division)}`).then((r) => (r.ok ? r.json() : { templates: [] }))
+      .then((b: { templates: TemplateRow[] }) => { if (live) setList(b.templates); }).catch(() => live && setList([]));
+    return () => { live = false; };
+  }, [open, division]);
+
+  const shown = (list ?? []).filter((x) => x.name.toLowerCase().includes(q.trim().toLowerCase()));
+  async function add() {
+    if (!pick) return;
+    setBusy(true); setErr(null);
+    const res = await fetch(`/api/jobs/${jobId}/scopes/from-template`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ templateId: pick, division, tier }),
+    }).catch(() => null);
+    const out = ((await res?.json().catch(() => ({}))) ?? {}) as FillResult & { error?: string };
+    setBusy(false);
+    if (!res?.ok) return setErr(tt.errors[res?.status === 429 ? "rate_limited" : out.error ?? ""] ?? tt.errors.generic);
+    onAdd(out);
+    setOpen(false);
+  }
+
+  if (!open) return <p><button type="button" className="secondary" onClick={() => setOpen(true)}>{tt.start}</button></p>;
+  return (
+    <section className="panel">
+      <h2>{tt.start}</h2>
+      <p className="muted small-text">{tt.startHelp}</p>
+      <input type="search" aria-label={tt.search} placeholder={tt.search} value={q} onChange={(e) => setQ(e.target.value)} />
+      {list === null && <p className="muted">{en.productSearch.searching}</p>}
+      {list !== null && shown.length === 0 && <p className="muted">{tt.noneForTrade}</p>}
+      <ul className="list" role="radiogroup" aria-label={tt.start}>
+        {shown.map((x) => (
+          <li key={x.id}>
+            <label className="check">
+              <input type="radio" name="tmpl" checked={pick === x.id} onChange={() => setPick(x.id)} /> {x.name}
+              <span className="muted small-text"> · {x.ownerId ? tt.mine : tt.company}{x.tiered ? " · G/B/B" : ""}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {err && <p className="error">{err}</p>}
+      <div className="row">
+        <button type="button" disabled={!pick || busy} onClick={add}>{busy ? tt.adding : tt.add}</button>
+        <button type="button" className="secondary" onClick={() => setOpen(false)}>{tt.cancel}</button>
+      </div>
+    </section>
   );
 }

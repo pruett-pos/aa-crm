@@ -1,4 +1,5 @@
 import type { Product } from "../scopes/types.ts";
+import { searchProducts } from "./search.ts";
 import { CatalogError, type CatalogStore, type ValidProduct } from "./service.ts";
 import { STALE_RUN_MS, type PriceChange, type PriceSyncPlan, type SyncProduct, type SyncRun, type SyncRunStore } from "./price-sync.ts";
 
@@ -22,6 +23,10 @@ export class MemoryCatalogStore implements CatalogStore {
     return [...this.products].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  async search(q: { terms: string[]; includeInactive: boolean; take: number }) {
+    return searchProducts(this.products, q.terms.join(" "), { includeInactive: q.includeInactive, limit: q.take }).map((p) => ({ ...p }));
+  }
+
   async create(p: ValidProduct) {
     if (this.taken(p.sku)) throw new CatalogError("duplicate_sku", "That SKU is already in the catalog");
     const rec: Rec = { id: `p${++this.n}`, ...p, costCents: null, active: true, source: "manual", description2: null, category: null, vendor: null, vendorSku: null };
@@ -40,7 +45,7 @@ export class MemoryCatalogStore implements CatalogStore {
   async remove(id: string) {
     const i = this.products.findIndex((x) => x.id === id);
     if (i < 0) throw new CatalogError("not_found");
-    if (this.usedIds.has(id)) throw new CatalogError("in_use", "A scope or a roofing assembly still uses this product");
+    if (this.usedIds.has(id)) throw new CatalogError("in_use", "A scope or a template still uses this product");
     this.products.splice(i, 1);
   }
 

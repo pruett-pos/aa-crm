@@ -1,13 +1,16 @@
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import type { Product } from "../scopes/types.ts";
 import { CatalogError, type CatalogStore, type ValidProduct } from "./service.ts";
+import { rankProducts } from "./search.ts";
 import { STALE_RUN_MS, type PriceSyncPlan, type SyncProduct, type SyncRun, type SyncRunStore } from "./price-sync.ts";
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const toProduct = (p: { id: string; pruettSku: string; name: string; unit: string; retailCents: bigint; specialOrder: boolean; costCents: bigint | null; active: boolean; source: string }): Product => ({
+const toProduct = (p: { id: string; pruettSku: string; name: string; unit: string; retailCents: bigint; specialOrder: boolean; costCents: bigint | null; active: boolean; source: string; vendorSku?: string | null; category?: string | null; vendor?: string | null; description2?: string | null }): Product => ({
   id: p.id, sku: p.pruettSku, name: p.name, unit: p.unit, retailCents: Number(p.retailCents), specialOrder: p.specialOrder,
   costCents: p.costCents === null ? null : Number(p.costCents), active: p.active, source: p.source === "pruett" ? "pruett" : "manual",
+  vendorSku: p.vendorSku ?? null, category: p.category ?? null, vendor: p.vendor ?? null, description2: p.description2 ?? null,
 });
+const SEARCH_FIELDS = ["name", "pruettSku", "vendorSku", "category", "vendor", "description2"] as const;
 const chunks = <T,>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const codeOf = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
 
@@ -18,6 +21,19 @@ export function createPrismaCatalogStore(db: PrismaClient): CatalogStore {
   return {
     async list() {
       return (await db.product.findMany({ orderBy: { name: "asc" } })).map(toProduct);
+    },
+
+    async search({ terms, includeInactive, take }) {
+      // SQL narrows (every word in some field, case-insensitive); search.ts ranks. Take extra so ranking sees enough rows.
+      const rows = await db.product.findMany({
+        where: {
+          ...(includeInactive ? {} : { active: true }),
+          AND: terms.map((t) => ({ OR: SEARCH_FIELDS.map((f) => ({ [f]: { contains: t, mode: "insensitive" as const } })) })),
+        },
+        orderBy: { name: "asc" },
+        take: 200,
+      });
+      return rankProducts(rows.map(toProduct), terms).slice(0, take);
     },
 
     async create(p: ValidProduct) {
@@ -44,11 +60,11 @@ export function createPrismaCatalogStore(db: PrismaClient): CatalogStore {
     async remove(id: string) {
       if (!UUID.test(id) || !(await db.product.findUnique({ where: { id } }))) throw new CatalogError("not_found");
       const inUse = (await db.scopeItem.count({ where: { productId: id } })) + (await db.roofingAssemblyLine.count({ where: { productId: id } }));
-      if (inUse > 0) throw new CatalogError("in_use", "A scope or a roofing assembly still uses this product");
+      if (inUse > 0) throw new CatalogError("in_use", "A scope or a template still uses this product");
       try {
         await db.product.delete({ where: { id } });
       } catch (e) {
-        if (codeOf(e) === "P2003") throw new CatalogError("in_use", "A scope or a roofing assembly still uses this product");
+        if (codeOf(e) === "P2003") throw new CatalogError("in_use", "A scope or a template still uses this product");
         throw e;
       }
     },

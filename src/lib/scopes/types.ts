@@ -16,6 +16,11 @@ export type Product = {
   /** False once Pruett stops listing it. Inactive products stay on existing scopes but cannot be picked for new lines. */
   active?: boolean;
   source?: "manual" | "pruett";
+  /** Search fields from the Pruett feed; absent where a store does not load them. */
+  vendorSku?: string | null;
+  category?: string | null;
+  vendor?: string | null;
+  description2?: string | null;
 };
 
 /** What the estimator sends. Prices are never accepted from the client. */

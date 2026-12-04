@@ -1,9 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { en } from "@/i18n/en.ts";
+import { matchesProduct, parseQuery, rankProducts } from "@/lib/catalog/search.ts";
 
-type P = { id: string; sku: string; name: string; unit: string; retailCents: number; specialOrder: boolean; builderCents: number; source?: string; active?: boolean };
+type P = {
+  id: string; sku: string; name: string; unit: string; retailCents: number; specialOrder: boolean; builderCents: number; source?: string; active?: boolean;
+  vendorSku?: string | null; category?: string | null; vendor?: string | null; description2?: string | null;
+};
+const MAX_ROWS = 200;
 type Form = { sku: string; name: string; unit: string; price: string; specialOrder: boolean };
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const errText = (code?: string) => (en.catalog.errors as Record<string, string>)[code ?? ""] ?? en.catalog.errors.generic;
@@ -17,6 +22,16 @@ export function ProductsClient({ initial }: { initial: P[] }) {
   const [edit, setEdit] = useState<Form>(empty);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [showInactive, setShowInactive] = useState(false);
+
+  // Same matching rules as the server search, over the list already on the page.
+  const filtered = useMemo(() => {
+    const terms = parseQuery(q);
+    const pool = items.filter((p) => showInactive || p.active !== false);
+    return terms ? rankProducts(pool.filter((p) => matchesProduct(p, terms)), terms) : pool;
+  }, [items, q, showInactive]);
+  const rows = filtered.slice(0, MAX_ROWS);
 
   async function call(url: string, method: string, body?: Form): Promise<{ ok: boolean; out: { product?: P; error?: string; message?: string } }> {
     setBusy(true);
@@ -56,11 +71,18 @@ export function ProductsClient({ initial }: { initial: P[] }) {
       <section className="report">
         {items.length === 0 && <p className="muted">{en.catalog.none}</p>}
         {items.length > 0 && (
+          <div className="row">
+            <input type="search" aria-label={en.productSearch.filterLabel} placeholder={en.productSearch.filterPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} />
+            <label className="check"><input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {en.productSearch.showInactive}</label>
+            <span className="muted small-text">{en.productSearch.showing(rows.length, filtered.length)}{filtered.length > rows.length ? ` ${en.productSearch.refine}` : ""}</span>
+          </div>
+        )}
+        {items.length > 0 && (
           <div style={{ overflowX: "auto" }}>
             <table className="lines">
               <thead><tr><th>{en.catalog.name}</th><th>{en.catalog.sku}</th><th>{en.catalog.unit}</th><th>{en.catalog.price}</th><th>{en.catalog.builder}</th><th>{en.catalog.specialOrder}</th><th /></tr></thead>
               <tbody>
-                {items.map((p) => (
+                {rows.map((p) => (
                   <tr key={p.id}>
                     {editId === p.id ? (
                       <td colSpan={7}>
@@ -80,7 +102,7 @@ export function ProductsClient({ initial }: { initial: P[] }) {
                           {p.source === "pruett" && <span className="muted small-text"> · {en.catalog.fromPruett}</span>}
                           {p.active === false && <span className="muted small-text"> · {en.catalog.inactive}</span>}
                         </td>
-                        <td className="muted small-text">{p.sku}</td>
+                        <td className="muted small-text">{p.sku}{p.vendorSku ? <><br />{en.productSearch.vendorSku} {p.vendorSku}</> : null}</td>
                         <td>{p.unit}</td>
                         <td>{money(p.retailCents)}</td>
                         <td>{money(p.builderCents)}</td>

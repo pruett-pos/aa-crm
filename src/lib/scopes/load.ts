@@ -2,7 +2,7 @@ import type { AuthUser } from "../auth/store.ts";
 import { canReadScopes, canWriteScopes, toView, type ScopeView } from "./service.ts";
 import type { ScopeStore } from "./types.ts";
 
-export type CatalogItem = { id: string; name: string; unit: string; specialOrder: boolean; retailCents: number };
+export type CatalogItem = { id: string; name: string; unit: string; specialOrder: boolean; retailCents: number; costCents?: number | null; active?: boolean };
 
 export type ScopePageData =
   | { status: "not_found" }
@@ -11,7 +11,8 @@ export type ScopePageData =
       status: "ok";
       job: { id: string; jobNumber: number };
       canEdit: boolean;
-      products: CatalogItem[];   // only sent to people who can edit (they may see cost)
+      /** The products this job's scopes already use, for people who can edit (they may see cost). New ones come from product search. */
+      products: CatalogItem[];
       scopes: ScopeView[];
       /** The trades on this job, in order. */
       divisions: string[];
@@ -45,9 +46,9 @@ export async function loadScopeData(store: ScopeStore, user: AuthUser, jobId: st
       user.role === "admin" || (user.role === "estimator" && job.estimatorId === user.id)
         ? estimatorOwnTruck
         : null,
-    // A product Pruett no longer lists can't be picked for new lines, but stays visible where this job already uses it.
-    products: catalog.filter((p) => p.active !== false || allScopes.some((s) => s.items.some((i) => i.productId === p.id))).map((p) => ({
-      id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents,
+    // Only what this job already uses (including products Pruett no longer lists); new picks come from product search.
+    products: catalog.filter((p) => allScopes.some((s) => s.items.some((i) => i.productId === p.id))).map((p) => ({
+      id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents, costCents: p.costCents ?? null, active: p.active !== false,
     })),
     divisions: pmDivisions ? job.divisions.filter((d) => pmDivisions.includes(d)) : job.divisions,
     scopes: allScopes.filter((s) => !pmDivisions || pmDivisions.includes(s.division)).map((s) => toView(s, user.role, {

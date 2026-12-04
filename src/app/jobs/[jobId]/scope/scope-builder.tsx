@@ -9,6 +9,7 @@ import type { ScopeView } from "@/lib/scopes/service.ts";
 import type { CatalogItem } from "@/lib/scopes/load.ts";
 import { TIERS, type LineKind, type ScopeItemInput, type Tier } from "@/lib/scopes/types.ts";
 import { Stepper } from "./stepper.tsx";
+import { ProductPicker } from "@/app/components/product-picker.tsx";
 import { DIVISIONS } from "@/lib/leads/types.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS, commissionRateBps, type Division } from "@/lib/rules.ts";
 
@@ -70,6 +71,9 @@ export function ScopeBuilder(props: {
 
   // Saved views come from the server; drafts are what the estimator is typing (one per trade and tier).
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // Products the preview can price: the ones this job already uses, plus every product picked from search.
+  const [known, setKnown] = useState<Record<string, CatalogItem>>(() => Object.fromEntries(products.map((p) => [p.id, p])));
+  const knownList = useMemo(() => Object.values(known), [known]);
   const [savedMap, setSavedMap] = useState<Record<string, ScopeView>>(() =>
     Object.fromEntries(props.initial.map((s) => [keyOf(s.division, s.tier), s])));
   const saved = savedMap[key];
@@ -98,12 +102,12 @@ export function ScopeBuilder(props: {
     try {
       return computeScope(
         { division, tier, title: draft.title || "x", ...toInput(draft) },
-        products.map((p) => ({ ...p, sku: "" })), [division],
+        knownList.map((p) => ({ ...p, sku: "" })), [division],
       );
     } catch {
       return null;
     }
-  }, [canEdit, draft, tier, division, products]);
+  }, [canEdit, draft, tier, division, knownList]);
 
   async function save() {
     setStatus("saving");
@@ -213,10 +217,12 @@ export function ScopeBuilder(props: {
                   <tr key={i}>
                     <td>
                       {l.kind === "material" ? (
-                        <select aria-label={en.scope.product} value={l.productId} onChange={(e) => setLine(i, { productId: e.target.value })}>
-                          <option value="">{en.scope.pickProduct}</option>
-                          {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.unit})</option>)}
-                        </select>
+                        <ProductPicker label={en.scope.product} allowInactive={role === "admin"}
+                          selectedLabel={known[l.productId] ? `${known[l.productId].name} (${known[l.productId].unit})` : ""}
+                          onPick={(p) => {
+                            setKnown((k) => ({ ...k, [p.id]: { id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents, costCents: p.costCents ?? null, active: p.active } }));
+                            setLine(i, { productId: p.id });
+                          }} />
                       ) : (
                         <input aria-label={en.scope.description} placeholder={en.scope.kindLabels[l.kind]} value={l.description}
                           onChange={(e) => setLine(i, { description: e.target.value })} />

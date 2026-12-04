@@ -158,6 +158,9 @@ a, button, select, input[type="checkbox"] { touch-action: manipulation; }
 }
 .search-hit:hover, .search-hit.on { background: #fbf1dc; }
 .search-sub { display: block; font-size: 0.8125rem; color: #5c5a54; }
+.product-picker { min-width: 16rem; }
+.product-picker input { min-height: 40px; }
+.product-picker .search-results { min-width: 22rem; }
 @media (max-width: 899px) {
   .search-top { display: block; position: sticky; top: 0; z-index: 25; padding: 0.5rem 1rem; background: var(--navy); }
   .search-top input { border: 0; }

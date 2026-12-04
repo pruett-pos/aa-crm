@@ -42,6 +42,9 @@ export type HoverJob = {
   models: { id: string; state: string }[];
 };
 
+/** A person in the connected Hover organization (GET /api/v2/users). `id` is what `current_user_id` takes. */
+export type HoverUser = { id: string; email: string; firstName: string; lastName: string; state: string; admin: boolean };
+
 export type HoverConfig = {
   /** A current access token; with `forceRefresh` it must get a new one (used once after a 401). */
   getAccessToken: (forceRefresh: boolean) => Promise<string>;
@@ -54,6 +57,12 @@ export type HoverConfig = {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const id = (v: unknown): string => (v === undefined || v === null ? "" : String(v));
+
+function normalizeUser(u: any): HoverUser | null {
+  const uid = id(u?.id), email = str(u?.email);
+  if (!uid || !email) return null;
+  return { id: uid, email, firstName: str(u.first_name) ?? "", lastName: str(u.last_name) ?? "", state: str(u.aasm_state) ?? "unknown", admin: u.acl_template === "admin" };
+}
 
 function normalizeJob(j: any): HoverJob {
   const jid = id(j?.id);
@@ -119,6 +128,21 @@ export function createHoverClient(cfg: HoverConfig) {
       if (q.length < 3) return [];
       const j = await get("/api/v3/jobs", { search: q.slice(0, 100), per: Math.min(100, Math.max(1, per)) });
       return (Array.isArray(j?.results) ? j.results : []).map(normalizeJob);
+    },
+
+    /**
+     * Everyone in the connected organization (GET /api/v2/users, 100 a page, at most 10 pages). The OAuth token's own `owner_id` is the
+     * ORGANIZATION's id, not a user's, so a user id for `current_user_id` has to come from here.
+     */
+    async listUsers(): Promise<HoverUser[]> {
+      const out: HoverUser[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const j = await get("/api/v2/users", { per_page: 100, page });
+        for (const u of Array.isArray(j?.results) ? j.results : []) { const n = normalizeUser(u); if (n) out.push(n); }
+        const totalPages = Number(j?.pagination?.total_pages);
+        if (!Number.isFinite(totalPages) || page >= totalPages) break;
+      }
+      return out;
     },
 
     /** One job by id (state, models, address). */

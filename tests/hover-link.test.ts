@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { HoverError, createHoverClient, CAPTURE_ONLY_DELIVERABLE_ID, type FetchLike, type HoverJob } from "../src/integrations/hover/client.ts";
+import { HoverError, createHoverClient, CAPTURE_ONLY_DELIVERABLE_ID, type FetchLike, type HoverJob, type HoverUser } from "../src/integrations/hover/client.ts";
 import { ensureHoverJob, type HoverLinkClient } from "../src/lib/hover/link.ts";
 import { MemoryHoverLinkStore } from "../src/lib/hover/link-memory-store.ts";
 import { shouldPrepareHoverJob } from "../src/lib/hover/trigger.ts";
@@ -10,16 +10,20 @@ import { MAX_ATTEMPTS } from "../src/lib/companycam/logic.ts";
 import { companyCamLinks, hoverFallback, hoverLinks, isPhoneOrTablet, HOVER_NEW_JOB_URL } from "../src/lib/links/open.ts";
 import { extractHoverMessage, redactHoverMessage, hoverErrorDetail } from "../src/integrations/hover/errors.ts";
 import { describeFailure } from "../src/lib/hover/link.ts";
+import { cachedDirectory, checkHoverAssignment, chooseAssignee, findHoverUser } from "../src/lib/hover/assignee.ts";
 
 type CreateArg = Parameters<HoverLinkClient["createJob"]>[0];
 const hj = (id: string, over: Partial<HoverJob> = {}): HoverJob => ({
   id, webUrl: null, name: null, state: "draft", externalId: null, address: { street: null, city: null, state: null, postalCode: null }, models: [], ...over,
 });
-function fakeClient(over: { existing?: HoverJob[]; failFirstWith?: HoverError; failAlways?: HoverError } = {}) {
+const hu = (id: string, email: string, over: Partial<HoverUser> = {}): HoverUser => ({ id, email, firstName: "First" + id, lastName: "Last" + id, state: "activated", admin: false, ...over });
+const ORG_USERS = [hu("901", "Est1@Example.com"), hu("900", "al@aaqualityroofing.com", { admin: true, firstName: "Al", lastName: "Boss" })];
+function fakeClient(over: { existing?: HoverJob[]; failFirstWith?: HoverError; failAlways?: HoverError; users?: HoverUser[]; usersError?: HoverError } = {}) {
   const created: CreateArg[] = [];
   let n = 0;
   const client: HoverLinkClient = {
     async listJobs() { return over.existing ?? []; },
+    async listUsers() { if (over.usersError) throw over.usersError; return over.users ?? ORG_USERS; },
     async createJob(a) {
       created.push(a);
       if (over.failAlways) throw over.failAlways;
@@ -32,12 +36,12 @@ function fakeClient(over: { existing?: HoverJob[]; failFirstWith?: HoverError; f
 }
 const T0 = new Date("2026-12-01T15:00:00Z");
 
-test("creates a Hover job from the customer, assigned to the estimator's email", async () => {
+test("creates a Hover job from the customer, assigned to the estimator's Hover user", async () => {
   const store = new MemoryHoverLinkStore(); const job = store.add();
   const { client, created } = fakeClient();
   const r = await ensureHoverJob({ store, client, now: () => T0 }, job.id);
   assert.deepEqual(r, { status: "linked", method: "created", hoverJobId: "H1" });
-  assert.deepEqual(created[0].assignTo, { email: "est1@example.com" });
+  assert.deepEqual(created[0].assignTo, { userId: "901" });
   assert.deepEqual(created[0].customer, { name: "Dana Miller", email: "dana@example.com", phone: "417-555-0100" });
   assert.equal(created[0].externalId, "AA-1");
   assert.equal(store.jobs[0].status, "linked");
@@ -45,12 +49,13 @@ test("creates a Hover job from the customer, assigned to the estimator's email",
   assert.equal((await ensureHoverJob({ store, client }, job.id)).status, "already_linked");
 });
 
-test("falls back to the Hover user who connected the app when Hover rejects the estimator's email", async () => {
+test("the job is assigned to the estimator's Hover user id (email matched case-insensitively), and no note is kept", async () => {
   const store = new MemoryHoverLinkStore(); const job = store.add();
-  const { client, created } = fakeClient({ failFirstWith: new HoverError("bad_request", "422") });
-  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => "42", now: () => T0 }, job.id);
-  assert.equal(r.status, "linked");
-  assert.deepEqual(created.map((c) => c.assignTo), [{ email: "est1@example.com" }, { userId: "42" }]);
+  const { client, created } = fakeClient();
+  const r = await ensureHoverJob({ store, client, connectingEmail: async () => "al@aaqualityroofing.com", now: () => T0 }, job.id);
+  assert.deepEqual(r, { status: "linked", method: "created", hoverJobId: "H1" });
+  assert.deepEqual(created.map((c) => c.assignTo), [{ userId: "901" }]);
+  assert.equal(store.jobs[0].assignedTo, null);
 });
 
 test("links an existing Hover job at the same address instead of creating a duplicate", async () => {
@@ -204,7 +209,7 @@ test("a refused create is stored on the job with status and message, ready for t
   const store = new MemoryHoverLinkStore(); const job = store.add();
   const err = new HoverError("auth", "Hover returned HTTP 403", null, { httpStatus: 403, detail: "Your organization cannot create jobs" });
   const { client } = fakeClient({ failAlways: err });
-  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => "42", now: () => T0 }, job.id);
+  const r = await ensureHoverJob({ store, client, now: () => T0 }, job.id);
   assert.equal(r.status, "error");
   assert.equal(store.jobs[0].status, "error");
   assert.equal(store.jobs[0].error, "Hover needs to be connected again (HTTP 403: Your organization cannot create jobs)");
@@ -212,27 +217,11 @@ test("a refused create is stored on the job with status and message, ready for t
   assert.equal(describeFailure("network", new HoverError("network", "Could not reach Hover")), "Could not reach Hover");
 });
 
-test("when Hover refuses the estimator's email with 403, the job is made once for the user who connected Hover", async () => {
-  const store = new MemoryHoverLinkStore(); const job = store.add();
-  const { client, created } = fakeClient({ failFirstWith: new HoverError("auth", "403", null, { httpStatus: 403 }) });
-  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => "42", now: () => T0 }, job.id);
-  assert.equal(r.status, "linked");
-  assert.deepEqual(created.map((c) => c.assignTo), [{ email: "est1@example.com" }, { userId: "42" }]);
-});
-
-test("with no user to fall back to, the original refusal is what gets reported", async () => {
-  const store = new MemoryHoverLinkStore(); const job = store.add();
-  const { client } = fakeClient({ failAlways: new HoverError("auth", "403", null, { httpStatus: 403, detail: "no api access" }) });
-  const r = await ensureHoverJob({ store, client, fallbackUserId: async () => null, now: () => T0 }, job.id);
-  assert.equal(r.status === "error" && r.kind, "auth");
-  assert.match(store.jobs[0].error ?? "", /HTTP 403: no api access/);
-});
-
 test("it searches Hover first and creates nothing when the address is already there", async () => {
   const store = new MemoryHoverLinkStore(); const job = store.add();
   const calls: string[] = [];
   const base = fakeClient({ existing: [hj("X9", { address: { street: "100 Example Rd", city: "West Plains", state: "MO", postalCode: "65775" } })], failAlways: new HoverError("auth", "403", null, { httpStatus: 403 }) });
-  const client: HoverLinkClient = { listJobs: async (q) => { calls.push("list"); return base.client.listJobs(q); }, createJob: async (a) => { calls.push("create"); return base.client.createJob(a); } };
+  const client: HoverLinkClient = { listJobs: async (q) => { calls.push("list"); return base.client.listJobs(q); }, listUsers: async () => ORG_USERS, createJob: async (a) => { calls.push("create"); return base.client.createJob(a); } };
   const r = await ensureHoverJob({ store, client, now: () => T0 }, job.id);
   assert.deepEqual(calls, ["list"]);
   assert.deepEqual(r, { status: "linked", method: "auto_match", hoverJobId: "X9" });
@@ -241,7 +230,7 @@ test("it searches Hover first and creates nothing when the address is already th
 test("when the search itself is refused it still reports an error (no create, no crash)", async () => {
   const store = new MemoryHoverLinkStore(); const job = store.add();
   const created: string[] = [];
-  const client: HoverLinkClient = { listJobs: async () => { throw new HoverError("auth", "403", null, { httpStatus: 403, detail: "denied" }); }, createJob: async () => { created.push("x"); return hj("H1"); } };
+  const client: HoverLinkClient = { listJobs: async () => { throw new HoverError("auth", "403", null, { httpStatus: 403, detail: "denied" }); }, listUsers: async () => ORG_USERS, createJob: async () => { created.push("x"); return hj("H1"); } };
   const r = await ensureHoverJob({ store, client, now: () => T0 }, job.id);
   assert.equal(r.status, "error");
   assert.deepEqual(created, []);
@@ -257,4 +246,121 @@ test("open fallback: Hover's own page, with the reason; the route uses it for 'o
   assert.match(route, /parsed\.data\.action === "open" \? fallback\("not_configured"\)/);
   const ui = readFileSync("src/app/jobs/[jobId]/open-links.tsx", "utf8");
   assert.match(ui, /body\?\.fallback/);
+});
+
+// ---------- who a Hover job is assigned to ----------
+test("the real bug: Hover's token names the ORGANIZATION, so an org id is never sent as current_user_id", async () => {
+  // Hover's token reply carries owner_type "orgs" and owner_id = the org's id.
+  const tokenReply = { access_token: "a", refresh_token: "r", expires_in: 7200, owner_id: 785, owner_type: "orgs" };
+  assert.equal(tokenReply.owner_type, "orgs");
+  const store = new MemoryHoverLinkStore(); const job = store.add({ estimatorId: null, estimatorEmail: null });
+  const { client, created } = fakeClient();
+  await ensureHoverJob({ store, client, connectingEmail: async () => "AL@aaqualityroofing.com", now: () => T0 }, job.id);
+  assert.deepEqual(created[0].assignTo, { userId: "900" });         // Al's Hover USER id from the user list, not 785
+  assert.ok(!JSON.stringify(created).includes("785"));
+});
+
+test("estimator not in Hover: assigned to the admin who connected Hover, and the job says so", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add({ estimatorEmail: "nobody@example.com" });
+  const { client, created } = fakeClient();
+  const r = await ensureHoverJob({ store, client, connectingEmail: async () => "al@aaqualityroofing.com", now: () => T0 }, job.id);
+  assert.deepEqual(created.map((c) => c.assignTo), [{ userId: "900" }]);
+  assert.deepEqual(r, { status: "linked", method: "created", hoverJobId: "H1", assignedTo: "Al Boss" });
+  assert.equal(store.jobs[0].assignedTo, "Al Boss");
+});
+
+test("no estimator on the job (job 2 on live): the connecting admin's own Hover user is used", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add({ estimatorId: null, estimatorEmail: null });
+  const { client, created } = fakeClient();
+  const r = await ensureHoverJob({ store, client, connectingEmail: async () => "al@aaqualityroofing.com", now: () => T0 }, job.id);
+  assert.equal(r.status, "linked");
+  assert.deepEqual(created[0].assignTo, { userId: "900" });
+});
+
+test("the connecting admin isn't a Hover user either: the first active Hover admin, else an honest error", async () => {
+  const store = new MemoryHoverLinkStore(); const job = store.add({ estimatorEmail: null });
+  const { client, created } = fakeClient();
+  const r = await ensureHoverJob({ store, client, connectingEmail: async () => "stranger@example.com", now: () => T0 }, job.id);
+  assert.equal(r.status, "linked");
+  assert.deepEqual(created[0].assignTo, { userId: "900" });
+  const store2 = new MemoryHoverLinkStore(); const job2 = store2.add({ estimatorEmail: null });
+  const none = fakeClient({ users: [hu("1", "x@example.com")] });
+  const r2 = await ensureHoverJob({ store: store2, client: none.client, connectingEmail: async () => null, now: () => T0 }, job2.id);
+  assert.equal(r2.status, "error");
+  assert.equal(none.created.length, 0);
+});
+
+test("if the user list can't be read, Hover is asked to match the estimator's email; with no estimator the error is reported", async () => {
+  const denied = new HoverError("auth", "401", null, { httpStatus: 401, detail: "no access to users" });
+  const store = new MemoryHoverLinkStore(); const job = store.add();
+  const a = fakeClient({ usersError: denied });
+  assert.equal((await ensureHoverJob({ store, client: a.client, now: () => T0 }, job.id)).status, "linked");
+  assert.deepEqual(a.created[0].assignTo, { email: "est1@example.com" });
+  const store2 = new MemoryHoverLinkStore(); const job2 = store2.add({ estimatorEmail: null });
+  const b = fakeClient({ usersError: denied });
+  const r = await ensureHoverJob({ store: store2, client: b.client, now: () => T0 }, job2.id);
+  assert.equal(r.status === "error" && r.kind, "auth");
+  assert.match(store2.jobs[0].error ?? "", /HTTP 401: no access to users/);
+});
+
+test("matching users: case-insensitive, active beats invited, deactivated never matches", () => {
+  const users = [hu("1", "DANA@Example.com", { state: "invited" }), hu("2", "dana@example.com"), hu("3", "gone@example.com", { state: "deactivated" })];
+  assert.equal(findHoverUser(users, "  Dana@EXAMPLE.com ")?.id, "2");
+  assert.equal(findHoverUser(users, "gone@example.com"), null);
+  assert.equal(findHoverUser(users, null), null);
+  assert.equal(findHoverUser([users[0]], "dana@example.com")?.id, "1");
+  assert.equal(chooseAssignee(users, { estimatorEmail: "x@y.com", connectingEmail: null }).assignee, null);
+});
+
+test("the user list is looked up once and kept briefly; a failed lookup is not kept", async () => {
+  let calls = 0, t = 0, fail = true;
+  const dir = cachedDirectory({ listUsers: async () => { calls++; if (fail) throw new Error("down"); return ORG_USERS; } }, 1000, () => t);
+  await assert.rejects(dir.listUsers());
+  fail = false;
+  await Promise.all([dir.listUsers(), dir.listUsers()]);
+  assert.equal(calls, 2);
+  await dir.listUsers(); t = 500; await dir.listUsers();
+  assert.equal(calls, 2);
+  t = 1500; await dir.listUsers();
+  assert.equal(calls, 3);
+  dir.clear(); await dir.listUsers();
+  assert.equal(calls, 4);
+});
+
+test("listUsers reads GET /api/v2/users page by page and keeps only people with an id and email", async () => {
+  const seen: string[] = [];
+  const f: FetchLike = async (url) => {
+    seen.push(url);
+    const page = Number(new URL(url).searchParams.get("page"));
+    const results = page === 1
+      ? [{ id: 1, email: "a@example.com", first_name: "A", last_name: "One", aasm_state: "activated", acl_template: "admin" }, { id: 2 }]
+      : [{ id: 3, email: "c@example.com", first_name: "C", last_name: "Three", aasm_state: "invited", acl_template: "member" }];
+    return new Response(JSON.stringify({ pagination: { current_page: page, total_pages: 2, total: 3 }, results }), { status: 200 });
+  };
+  const users = await createHoverClient({ getAccessToken: async () => "t", fetch: f }).listUsers();
+  assert.deepEqual(users.map((u) => [u.id, u.email, u.admin, u.state]), [["1", "a@example.com", true, "activated"], ["3", "c@example.com", false, "invited"]]);
+  assert.equal(seen.length, 2);
+  assert.match(seen[0], /\/api\/v2\/users\?per_page=100&page=1$/);
+});
+
+test("Test Hover job creation: shows who would be used and which estimators are in Hover, creates no job", async () => {
+  const calls: string[] = [];
+  const dir = { listUsers: async () => { calls.push("users"); return ORG_USERS; } };
+  const r = await checkHoverAssignment(dir, { connectingEmail: "AL@aaqualityroofing.com", estimators: [{ name: "Sam", email: "est1@example.com" }, { name: "Pat", email: "pat@example.com" }] });
+  assert.deepEqual(calls, ["users"]);
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.equal(r.userCount, 2);
+    assert.deepEqual(r.assignee, { name: "Al Boss", email: "al@aaqualityroofing.com", how: "connecting_admin" });
+    assert.deepEqual(r.estimators, [{ name: "Sam", found: true, hoverName: "First901 Last901" }, { name: "Pat", found: false, hoverName: null }]);
+  }
+  const bad = await checkHoverAssignment({ listUsers: async () => { throw new HoverError("auth", "x", null, { httpStatus: 401, detail: "nope" }); } }, { connectingEmail: null, estimators: [] });
+  assert.deepEqual(bad, { ok: false, error: "Could not list the users in Hover (HTTP 401: nope)" });
+});
+
+test("the Test Hover job creation route is admin only and the job page shows the note", () => {
+  const route = readFileSync("src/app/api/hover/test/route.ts", "utf8");
+  assert.match(route, /requireRole\("admin"\)/);
+  assert.doesNotMatch(route, /createJob|\.create\(/);
+  assert.match(readFileSync("src/app/jobs/[jobId]/open-links.tsx", "utf8"), /estimatorNotInHover/);
 });

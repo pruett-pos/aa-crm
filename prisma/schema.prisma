@@ -183,6 +183,7 @@ model Job {
   hoverAttempts           Int      @default(0) @map("hover_attempts")
   hoverNextAttemptAt      DateTime? @map("hover_next_attempt_at") @db.Timestamptz()
   hoverError              String?  @map("hover_error")
+  hoverAssignedTo         String?  @map("hover_assigned_to")
   createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz()
   contractCents       BigInt?    @map("contract_cents")
   costCents           BigInt?    @map("cost_cents")

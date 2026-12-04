@@ -3,11 +3,12 @@ import { createHoverClient, type HoverClient } from "../../integrations/hover/cl
 import { hoverOAuthFromEnv, type HoverOAuthConfig } from "../../integrations/hover/oauth.ts";
 import { createPrismaHoverTokenStore } from "./prisma-store.ts";
 import { ensureHoverJob, type HoverEnsureDeps } from "./link.ts";
+import { cachedDirectory, type HoverUserDirectory } from "./assignee.ts";
 import { createPrismaHoverLinkStore } from "./link-prisma-store.ts";
 import type { HoverLinkStore } from "./link-types.ts";
 import { createHoverTokenProvider, type HoverTokenStore } from "./tokens.ts";
 
-const g = globalThis as unknown as { __aaHoverTokens?: HoverTokenStore; __aaHoverClient?: HoverClient | null; __aaHoverLinks?: HoverLinkStore };
+const g = globalThis as unknown as { __aaHoverTokens?: HoverTokenStore; __aaHoverClient?: HoverClient | null; __aaHoverLinks?: HoverLinkStore; __aaHoverDirectory?: ReturnType<typeof cachedDirectory> };
 
 export function getHoverTokenStore(): HoverTokenStore {
   return (g.__aaHoverTokens ??= createPrismaHoverTokenStore(getDb(), () => process.env.INTEGRATION_KEY));
@@ -38,13 +39,23 @@ export function getHoverLinkStore(): HoverLinkStore {
   return (g.__aaHoverLinks ??= createPrismaHoverLinkStore(getDb()));
 }
 
+/** Hover's user list, fetched through the client at most every five minutes. Null when Hover isn't connected. */
+export function getHoverDirectory(): (HoverUserDirectory & { clear(): void }) | null {
+  const client = getHoverClient();
+  if (!client) return null;
+  return (g.__aaHoverDirectory ??= cachedDirectory({ listUsers: () => client.listUsers() }));
+}
+
+/** The CRM email of the admin who connected Hover: their own Hover user is the assignee when the estimator isn't in Hover. */
+export async function connectingAdminEmail(): Promise<string | null> {
+  const by = (await getHoverTokenStore().get().catch(() => null))?.connectedBy;
+  if (!by || !/^[0-9a-f-]{36}$/i.test(by)) return null;
+  return (await getDb().user.findUnique({ where: { id: by }, select: { email: true } }))?.email ?? null;
+}
+
 /** Everything ensureHoverJob needs, wired to the real stores (null client when Hover isn't connected). */
 export function hoverEnsureDeps(): HoverEnsureDeps {
-  return {
-    store: getHoverLinkStore(), client: getHoverClient(),
-    // The Hover user who connected the app: the assignee when Hover has no user with the estimator's email.
-    fallbackUserId: async () => (await getHoverTokenStore().get())?.ownerId ?? null,
-  };
+  return { store: getHoverLinkStore(), client: getHoverClient(), directory: getHoverDirectory() ?? undefined, connectingEmail: connectingAdminEmail };
 }
 
 /**

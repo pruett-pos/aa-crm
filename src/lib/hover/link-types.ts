@@ -25,6 +25,8 @@ export type HoverLinkJob = {
   hoverJobId: string | null;
   webUrl: string | null;
   linkMethod: HoverLinkMethod | null;
+  /** Name of the Hover user the job went to when the estimator isn't a Hover user; null otherwise. */
+  assignedTo: string | null;
   attempts: number;
   nextAttemptAt: Date | null;
   error: string | null;
@@ -35,7 +37,7 @@ export interface HoverLinkStore {
   /** Same contract as the CompanyCam store's claim: one atomic lease so two callers never both create a Hover job. */
   claim(jobId: string, now: Date, leaseSeconds: number, opts: { force: boolean; maxAttempts: number }): Promise<HoverLinkJob | null>;
   /** Record the link. False if that Hover job already belongs to another job. */
-  setLinked(jobId: string, l: { hoverJobId: string; webUrl: string | null; method: HoverLinkMethod }): Promise<boolean>;
+  setLinked(jobId: string, l: { hoverJobId: string; webUrl: string | null; method: HoverLinkMethod; assignedTo: string | null }): Promise<boolean>;
   setError(jobId: string, e: { error: string; attempts: number; nextAttemptAt: Date }): Promise<void>;
   /** The job that owns this Hover job, if any. */
   hoverJobOwner(hoverJobId: string): Promise<string | null>;

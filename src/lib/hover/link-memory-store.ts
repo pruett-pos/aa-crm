@@ -9,7 +9,7 @@ export class MemoryHoverLinkStore implements HoverLinkStore {
     const job: HoverLinkJob = {
       id: `j${n}`, jobNumber: n, stage: "appointment_set", needsReview: false, firstName: "Dana", lastName: "Miller", phone: "417-555-0100", email: "dana@example.com",
       street: "100 Example Rd", city: "West Plains", state: "MO", zip: "65775", divisions: ["roofing"], estimatorId: "est1", estimatorEmail: "est1@example.com",
-      status: "none", hoverJobId: null, webUrl: null, linkMethod: null, attempts: 0, nextAttemptAt: null, error: null, ...over,
+      status: "none", hoverJobId: null, webUrl: null, linkMethod: null, assignedTo: null, attempts: 0, nextAttemptAt: null, error: null, ...over,
     };
     this.jobs.push(job);
     return job;
@@ -30,10 +30,10 @@ export class MemoryHoverLinkStore implements HoverLinkStore {
     return { ...j };
   }
 
-  async setLinked(jobId: string, l: { hoverJobId: string; webUrl: string | null; method: HoverLinkMethod }) {
+  async setLinked(jobId: string, l: { hoverJobId: string; webUrl: string | null; method: HoverLinkMethod; assignedTo: string | null }) {
     if (this.jobs.some((j) => j.id !== jobId && j.hoverJobId === l.hoverJobId)) return false;
     const j = this.jobs.find((x) => x.id === jobId)!;
-    Object.assign(j, { status: "linked", hoverJobId: l.hoverJobId, webUrl: l.webUrl, linkMethod: l.method, attempts: 0, nextAttemptAt: null, error: null });
+    Object.assign(j, { status: "linked", hoverJobId: l.hoverJobId, webUrl: l.webUrl, linkMethod: l.method, assignedTo: l.assignedTo, attempts: 0, nextAttemptAt: null, error: null });
     return true;
   }
   async setError(jobId: string, e: { error: string; attempts: number; nextAttemptAt: Date }) {

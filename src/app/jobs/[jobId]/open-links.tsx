@@ -6,7 +6,7 @@ import { isPhoneOrTablet, type OpenLinks } from "@/lib/links/open.ts";
 type Vendor = "hover" | "companycam";
 type Props = {
   jobId: string;
-  hover: { links: OpenLinks | null; failed: boolean };
+  hover: { links: OpenLinks | null; failed: boolean; assignedTo?: string | null };
   companycam: { links: OpenLinks | null; failed: boolean };
 };
 
@@ -76,6 +76,7 @@ export function OpenLinksButtons(props: Props) {
         ))}
       </div>
       <p className="muted small-text">{t.linkedHint}</p>
+      {props.hover.assignedTo && <p className="muted small-text">{t.estimatorNotInHover(props.hover.assignedTo)}</p>}
       {message && <p role="alert" className="error">{message}</p>}
       {newJobUrl && <p role="status"><a className="tap" href={newJobUrl} target="_blank" rel="noopener noreferrer">{t.openHoverPage}</a></p>}
       {webFallback && <p role="status">{t.noAppHint} <a className="tap" href={webFallback} target="_blank" rel="noopener noreferrer">{t.openWeb}</a></p>}

@@ -44,6 +44,7 @@ const CATALOG: Def[] = [
   def("aerial", "/settings/aerial", en.aerial.settings.title, (r) => r === "admin"),
   def("hover", "/settings/hover", en.nav.hover, (r) => r === "admin"),
   def("audit", "/settings/audit", en.nav.audit, (r) => r === "admin"),
+  def("mySettings", "/settings/me", en.nav.mySettings, () => true),
 ];
 
 /** Which items get a bottom tab for each role (the rest go under "More"). */

@@ -29,6 +29,7 @@ model User {
   role          UserRole
   market        Market?
   ownTruck      Boolean  @default(false) @map("own_truck")
+  monthlyGoalCents BigInt?  @map("monthly_goal_cents")
   preferredLang String   @default("en") @map("preferred_lang")
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()

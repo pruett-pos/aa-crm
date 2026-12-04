@@ -99,7 +99,9 @@ test("baseline: a database that predates the runner is marked without running SQ
     assert.equal((await c.query("SELECT to_regclass('audit_log') AS t")).rows[0].t, null, "baseline ran no migration SQL");
 
     const run = await runMigrations(c, all);
-    assert.deepEqual(run.applied, ["015_audit_log", "016_rate_limits", "017_pruett_sync"]);
+    // Everything after the legacy baseline (014), whatever has been added since: derived, not a hand-kept list.
+    assert.deepEqual(run.applied, all.map((m) => m.id).filter((id) => id > "014_work_orders"));
+    assert.ok(run.applied.length >= 3, "the migrations after 014 ran");
     assert.equal((await c.query("SELECT count(*)::int AS n FROM users")).rows[0].n, 1, "data untouched");
   });
 });
@@ -152,14 +154,21 @@ test("rate limiter in Postgres: counts persist across store instances (a deploy)
 test("rate limiter in Postgres: concurrent hits are all counted", { skip }, async () => {
   await withDb(async (c, url) => {
     await runMigrations(c, all);
-    const pool = new pg.Pool({ connectionString: url });
+    // Ten separate connections hitting at once. Plain clients, not a pool: `client.end()` resolves when the socket is really
+    // closed, while `pool.end()` can resolve first, and then DROP DATABASE ... WITH (FORCE) kills a half-closed connection
+    // and the error surfaces as an uncaught exception in whichever test is running.
+    const clients = await Promise.all(Array.from({ length: 10 }, async () => {
+      const k = new pg.Client({ connectionString: url });
+      await k.connect();
+      return k;
+    }));
     try {
-      const store = createSqlRateLimitStore(async (text, params) => (await pool.query(text, params as unknown[])).rows);
       const now = new Date();
-      const counts = await Promise.all(Array.from({ length: 10 }, () => store.hit("k".repeat(64), 60_000, now)));
+      const counts = await Promise.all(clients.map((k) =>
+        createSqlRateLimitStore(async (text, params) => (await k.query(text, params as unknown[])).rows).hit("k".repeat(64), 60_000, now)));
       assert.deepEqual([...counts].sort((x, y) => x - y), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     } finally {
-      await pool.end();
+      await Promise.all(clients.map((k) => k.end()));
     }
   });
 });

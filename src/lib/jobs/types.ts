@@ -30,6 +30,8 @@ export type JobOverviewData = {
 
 export interface JobOverviewStore {
   getOverview(jobId: string): Promise<JobOverviewData | null>;
+  /** Several jobs at once (for list screens). Unknown ids are left out. */
+  getOverviews(jobIds: string[]): Promise<Map<string, JobOverviewData>>;
   pmDivisions(userId: string): Promise<Division[]>;
   /** Moves the job from one stage to another and records it in the stage history. False if the job is no longer in `from`. */
   advanceStage(jobId: string, from: string, to: string, actorId: string): Promise<boolean>;

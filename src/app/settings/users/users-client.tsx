@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { en } from "@/i18n/en.ts";
+import { parseDollarsToCents } from "@/lib/rules.ts";
 
 const ROLES = ["admin", "csr", "estimator", "production_manager", "crew_leader", "accounting"] as const;
 const MARKETS = ["west_plains", "springfield", "nw_arkansas"] as const;
@@ -9,10 +10,10 @@ const DIVISIONS = ["roofing", "siding", "gutters", "windows_doors", "insulation"
 const roleLabel = (r: string) => (en.roles as Record<string, string>)[r] ?? r;
 const pretty = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-type U = { id: string; fullName: string; email: string; phone: string | null; role: string; market: string | null; active: boolean; divisions: string[]; ownTruck: boolean };
-type Form = { fullName: string; email: string; phone: string; role: string; market: string; divisions: string[]; ownTruck: boolean };
-const empty: Form = { fullName: "", email: "", phone: "", role: "estimator", market: "", divisions: [], ownTruck: false };
-const formOf = (u: U): Form => ({ fullName: u.fullName, email: u.email, phone: u.phone ?? "", role: u.role, market: u.market ?? "", divisions: u.divisions, ownTruck: u.ownTruck });
+type U = { id: string; fullName: string; email: string; phone: string | null; role: string; market: string | null; active: boolean; divisions: string[]; ownTruck: boolean; monthlyGoalCents: number | null };
+type Form = { fullName: string; email: string; phone: string; role: string; market: string; divisions: string[]; ownTruck: boolean; goal: string };
+const empty: Form = { fullName: "", email: "", phone: "", role: "estimator", market: "", divisions: [], ownTruck: false, goal: "" };
+const formOf = (u: U): Form => ({ fullName: u.fullName, email: u.email, phone: u.phone ?? "", role: u.role, market: u.market ?? "", divisions: u.divisions, ownTruck: u.ownTruck, goal: u.monthlyGoalCents === null ? "" : String(u.monthlyGoalCents / 100) });
 const errText = (code?: string) => en.users.errors[code ?? ""] ?? en.users.errors.generic;
 
 export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
@@ -34,14 +35,14 @@ export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
   }
   const put = (u: U) => setUsers((xs) => xs.map((x) => (x.id === u.id ? u : x)));
 
-  const fields = (f: Form, set: (f: Form) => void, p: string, isSelf = false) => (
+  const fields = (f: Form, set: (f: Form) => void, p: string, isSelf = false, isNew = false) => (
     <>
       <div><label htmlFor={`${p}name`}>{en.users.fullName}</label><input id={`${p}name`} value={f.fullName} maxLength={100} onChange={(e) => set({ ...f, fullName: e.target.value })} /></div>
       <div><label htmlFor={`${p}email`}>{en.users.email}</label><input id={`${p}email`} type="email" value={f.email} maxLength={254} disabled={isSelf} onChange={(e) => set({ ...f, email: e.target.value })} /></div>
       <div><label htmlFor={`${p}phone`}>{en.users.phone}</label><input id={`${p}phone`} inputMode="tel" value={f.phone} maxLength={20} onChange={(e) => set({ ...f, phone: e.target.value })} /></div>
       <div>
         <label htmlFor={`${p}role`}>{en.users.role}</label>
-        <select id={`${p}role`} value={f.role} disabled={isSelf} onChange={(e) => set({ ...f, role: e.target.value, divisions: e.target.value === "production_manager" ? f.divisions : [], ownTruck: e.target.value === "estimator" ? f.ownTruck : false })}>
+        <select id={`${p}role`} value={f.role} disabled={isSelf} onChange={(e) => set({ ...f, role: e.target.value, divisions: e.target.value === "production_manager" ? f.divisions : [], ownTruck: e.target.value === "estimator" ? f.ownTruck : false, goal: e.target.value === "estimator" ? f.goal : "" })}>
           {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </select>
       </div>
@@ -56,6 +57,13 @@ export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
         <div>
           <label className="check"><input type="checkbox" checked={f.ownTruck} onChange={(e) => set({ ...f, ownTruck: e.target.checked })} /> {en.users.ownTruck}</label>
           <p className="muted">{en.users.ownTruckHelp}</p>
+          {!isNew && (
+            <>
+              <label htmlFor={`${p}goal`}>{en.users.monthlyGoal}</label>
+              <input id={`${p}goal`} inputMode="decimal" value={f.goal} maxLength={12} onChange={(e) => set({ ...f, goal: e.target.value })} />
+              <p className="muted">{en.users.monthlyGoalHelp}</p>
+            </>
+          )}
         </div>
       )}
       {f.role === "production_manager" && (
@@ -72,13 +80,18 @@ export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
     </>
   );
   const payload = (f: Form) => ({ fullName: f.fullName, email: f.email, phone: f.phone, role: f.role, market: f.market || null, divisions: f.role === "production_manager" ? f.divisions : [], ownTruck: f.role === "estimator" ? f.ownTruck : undefined });
+const goalOf = (f: Form): number | null | undefined => {
+  if (f.role !== "estimator") return undefined;
+  if (!f.goal.trim()) return null;
+  return parseDollarsToCents(f.goal) ?? undefined;
+};
 
   return (
     <div>
       {msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>}
       <section className="report">
         <h2>{en.users.add}</h2>
-        {fields(form, setForm, "new")}
+        {fields(form, setForm, "new", false, true)}
         <p>
           <button type="button" disabled={busy} onClick={async () => {
             const r = await call("/api/settings/users", "POST", { ...payload(form), active: true });
@@ -104,7 +117,8 @@ export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
                     <p>
                       <button type="button" disabled={busy} onClick={async () => {
                         if (u.role === "estimator" && edit.role === "estimator" && edit.ownTruck !== u.ownTruck && !window.confirm(en.users.confirmTruck(u.fullName, edit.ownTruck))) return;
-                        const r = await call(`/api/settings/users/${u.id}`, "PATCH", payload(edit));
+                        if (edit.role === "estimator" && edit.goal.trim() && goalOf(edit) === undefined) { setMsg({ ok: false, text: errText("invalid_goal") }); return; }
+                        const r = await call(`/api/settings/users/${u.id}`, "PATCH", { ...payload(edit), monthlyGoalCents: goalOf(edit) });
                         if (r.ok && r.user) { put(r.user); setEditId(null); setMsg({ ok: true, text: en.users.saved }); }
                       }}>{busy ? en.users.saving : en.users.save}</button>{" "}
                       <button type="button" onClick={() => setEditId(null)}>{en.users.cancel}</button>
@@ -116,7 +130,7 @@ export function UsersClient({ initial, meId }: { initial: U[]; meId: string }) {
                       {u.fullName} {u.id === meId && <span className="muted">{en.users.you}</span>}
                       <br /><span className="muted">{u.email}{u.phone ? ` · ${u.phone}` : ""}</span>
                     </td>
-                    <td>{roleLabel(u.role)}{u.role === "estimator" && <><br /><span className="muted">{u.ownTruck ? en.users.truckOwn : en.users.truckCompany}</span></>}{u.divisions.length > 0 && <><br /><span className="muted">{u.divisions.map(pretty).join(", ")}</span></>}</td>
+                    <td>{roleLabel(u.role)}{u.role === "estimator" && <><br /><span className="muted">{u.ownTruck ? en.users.truckOwn : en.users.truckCompany}{" · "}{u.monthlyGoalCents === null ? en.users.goalNotSet : `$${(u.monthlyGoalCents / 100).toLocaleString("en-US")}/mo`}</span></>}{u.divisions.length > 0 && <><br /><span className="muted">{u.divisions.map(pretty).join(", ")}</span></>}</td>
                     <td>{u.market ? pretty(u.market) : "-"}</td>
                     <td>{u.active ? en.users.active : en.users.inactive}</td>
                     <td>

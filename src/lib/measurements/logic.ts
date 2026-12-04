@@ -8,6 +8,7 @@ import type { MeasurementJob, MeasurementRecord, MeasurementStore, Measurements 
 /** The slice of the Hover client this module needs (so tests can fake it). */
 export interface HoverSource {
   listJobs(search: string): Promise<HoverJob[]>;
+  getJob?(id: string): Promise<HoverJob>;
   getMeasurements(modelId: string): Promise<unknown>;
 }
 
@@ -103,6 +104,21 @@ function hoverFailure(e: unknown): never {
 
 const addressText = (a: HoverJob["address"]) => [a.street, a.city, a.state, a.postalCode].filter(Boolean).join(", ");
 
+/**
+ * Hover's search for the text, plus the Hover job linked to this CRM job (when the estimator did not type their own search),
+ * so the job the CRM made shows up even before it has a model to find by address.
+ */
+async function findJobs(hover: HoverSource, job: { hoverJobId?: string | null }, q: string, typed: boolean): Promise<HoverJob[]> {
+  const jobs = await hover.listJobs(q);
+  if (typed || !job.hoverJobId || !hover.getJob || jobs.some((h) => h.id === job.hoverJobId)) return jobs;
+  try {
+    return [await hover.getJob(job.hoverJobId), ...jobs];
+  } catch (e) {
+    if (e instanceof HoverError && e.kind === "not_found") return jobs;   // the linked job was deleted in Hover
+    throw e;
+  }
+}
+
 /** Find the property in Hover. The search text defaults to the job's street; Hover needs at least 3 characters. */
 export async function searchHover(store: MeasurementStore, hover: HoverSource | null, actor: Actor, jobId: string, query?: string | null): Promise<HoverCandidate[]> {
   const job = await loadForEdit(store, actor, jobId);
@@ -111,7 +127,7 @@ export async function searchHover(store: MeasurementStore, hover: HoverSource | 
   if (q.length < 3) throw new MeasurementError("search_too_short");
   let jobs: HoverJob[];
   try {
-    jobs = await hover.listJobs(q);
+    jobs = await findJobs(hover, job, q, Boolean(query?.trim()));
   } catch (e) {
     return hoverFailure(e);
   }
@@ -136,7 +152,7 @@ export async function importHoverMeasurements(
   if (q.length < 3) throw new MeasurementError("search_too_short");
   let found: HoverJob | undefined;
   try {
-    found = (await hover.listJobs(q)).find((h) => h.id === a.hoverJobId);
+    found = (await findJobs(hover, job, q, Boolean(a.query?.trim()))).find((h) => h.id === a.hoverJobId);
   } catch (e) {
     return hoverFailure(e);
   }

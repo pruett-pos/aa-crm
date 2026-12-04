@@ -236,6 +236,21 @@ test("search: defaults to the job's street; a matching address (any spelling) so
   assert.equal(h.calls[1], "list:Miller");
 });
 
+test("search: the Hover job linked to the CRM job is included when the street search misses it", async () => {
+  const s = new MemoryMeasurementStore();
+  const job = s.addJob({ hoverJobId: "L1" });
+  const h = fakeHover([]);
+  h.getJob = async (id) => { h.calls.push(`get:${id}`); return hjob({ id, state: "draft", models: [] }); };
+  assert.deepEqual((await searchHover(s, h, est1, job.id)).map((c) => c.hoverJobId), ["L1"]);
+  // A search the estimator typed is left alone.
+  h.calls.length = 0;
+  assert.deepEqual(await searchHover(s, h, est1, job.id, "Miller"), []);
+  assert.deepEqual(h.calls, ["list:Miller"]);
+  // A linked job deleted in Hover does not break the search.
+  h.getJob = async () => { throw new HoverError("not_found", "x"); };
+  assert.deepEqual(await searchHover(s, h, est1, job.id), []);
+});
+
 test("search: Hover not connected, search too short, Hover down, and who may search", async () => {
   const s = new MemoryMeasurementStore();
   const job = s.addJob();

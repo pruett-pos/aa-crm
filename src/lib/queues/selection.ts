@@ -37,7 +37,7 @@ export type QueueItem = {
   /** Highlighted: needs a person soon (stale follow-up, long wait). */
   flagged?: boolean;
   /** Offers a button on the row. Only set for things a button can actually do. */
-  action?: { kind: "retryCompanyCam"; jobId: string } | { kind: "logFollowUp"; jobId: string };
+  action?: { kind: "retryCompanyCam"; jobId: string } | { kind: "retryHover"; jobId: string } | { kind: "logFollowUp"; jobId: string };
   nextStep?: NextStep | null;
 };
 export type Queue = { key: QueueKey; title: string; empty: string; count: number; items: QueueItem[]; hiddenCount: number; note?: string };
@@ -107,6 +107,9 @@ function syncQueue(data: QueueData, now: Date, page: number): Queue {
   }
   for (const r of data.companycam) {
     entries.push({ sortAt: 2 + r.jobNumber, item: jobItem(r, "cc", en.home.notes.companycamFailed(r.error ?? ""), { action: { kind: "retryCompanyCam", jobId: r.jobId } }) });
+  }
+  for (const r of data.hover) {
+    entries.push({ sortAt: 1000 + r.jobNumber, item: jobItem(r, "hover", en.home.notes.hoverFailed(r.error ?? ""), { action: { kind: "retryHover", jobId: r.jobId } }) });
   }
   return pack("sync", entries, page, { note: en.queues.qboNotBuilt });
 }

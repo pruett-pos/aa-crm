@@ -2,9 +2,12 @@ import { getDb } from "../db.ts";
 import { createHoverClient, type HoverClient } from "../../integrations/hover/client.ts";
 import { hoverOAuthFromEnv, type HoverOAuthConfig } from "../../integrations/hover/oauth.ts";
 import { createPrismaHoverTokenStore } from "./prisma-store.ts";
+import { ensureHoverJob, type HoverEnsureDeps } from "./link.ts";
+import { createPrismaHoverLinkStore } from "./link-prisma-store.ts";
+import type { HoverLinkStore } from "./link-types.ts";
 import { createHoverTokenProvider, type HoverTokenStore } from "./tokens.ts";
 
-const g = globalThis as unknown as { __aaHoverTokens?: HoverTokenStore; __aaHoverClient?: HoverClient | null };
+const g = globalThis as unknown as { __aaHoverTokens?: HoverTokenStore; __aaHoverClient?: HoverClient | null; __aaHoverLinks?: HoverLinkStore };
 
 export function getHoverTokenStore(): HoverTokenStore {
   return (g.__aaHoverTokens ??= createPrismaHoverTokenStore(getDb(), () => process.env.INTEGRATION_KEY));
@@ -29,4 +32,25 @@ export function getHoverClient(): HoverClient | null {
     })
     : null;
   return g.__aaHoverClient;
+}
+
+export function getHoverLinkStore(): HoverLinkStore {
+  return (g.__aaHoverLinks ??= createPrismaHoverLinkStore(getDb()));
+}
+
+/** Everything ensureHoverJob needs, wired to the real stores (null client when Hover isn't connected). */
+export function hoverEnsureDeps(): HoverEnsureDeps {
+  return {
+    store: getHoverLinkStore(), client: getHoverClient(),
+    // The Hover user who connected the app: the assignee when Hover has no user with the estimator's email.
+    fallbackUserId: async () => (await getHoverTokenStore().get())?.ownerId ?? null,
+  };
+}
+
+/**
+ * Fire and forget, called after a roofing lead with an appointment is saved. The booking never waits for Hover and never fails
+ * because of it: ensureHoverJob records any failure on the job for a retry.
+ */
+export function ensureHoverJobBestEffort(jobId: string): void {
+  void ensureHoverJob(hoverEnsureDeps(), jobId).catch(() => undefined);
 }

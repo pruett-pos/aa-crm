@@ -132,12 +132,16 @@ export function createCompanyCamClient(cfg: CompanyCamConfig) {
   }
 
   return {
-    async createProject(a: { name: string; address: CcAddress; contactName?: string | null }): Promise<CcProject> {
+    async createProject(a: { name: string; address: CcAddress; contact?: { name: string | null; email: string | null; phone: string | null } | null }): Promise<CcProject> {
       const project: Record<string, unknown> = {
         name: a.name, street_address_1: a.address.street, city: a.address.city, state: a.address.state,
         postal_code: a.address.postalCode, country: "US",
       };
-      if (a.contactName) project.primary_contact = { name: a.contactName };
+      // The customer's contact details go in as the project's primary contact, so nobody retypes them in CompanyCam.
+      const c = a.contact;
+      if (c && (c.name || c.email || c.phone)) {
+        project.primary_contact = { ...(c.name ? { name: c.name } : {}), ...(c.email ? { email: c.email } : {}), ...(c.phone ? { phone_number: c.phone } : {}) };
+      }
       return normalizeProject((await call("POST", "/projects", { body: { project } })).data);
     },
 

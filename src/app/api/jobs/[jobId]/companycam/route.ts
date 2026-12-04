@@ -4,12 +4,14 @@ import { allow } from "@/lib/auth/rate-limit.ts";
 import { getCompanyCamClient, getCompanyCamStore } from "@/lib/companycam/index.ts";
 import { companyCamErrorResponse } from "@/lib/companycam/http.ts";
 import { canManageProject, canUnlinkProject, ensureProject, linkProject, unlinkProject } from "@/lib/companycam/logic.ts";
+import { companyCamLinks } from "@/lib/links/open.ts";
 import { getProductionStore } from "@/lib/production/index.ts";
 
 type Ctx = { params: Promise<{ jobId: string }> };
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create") }),
   z.object({ action: z.literal("retry") }),
+  z.object({ action: z.literal("open") }),
   z.object({ action: z.literal("link"), projectId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/) }),
   z.object({ action: z.literal("unlink") }),
 ]);
@@ -36,11 +38,17 @@ export async function POST(req: Request, { params }: Ctx) {
     if (a.action === "link") await linkProject(store, client, { jobId, projectId: a.projectId });
     else if (a.action === "unlink") await unlinkProject(store, jobId);
     else {
+      // "open" is the job overview button: make the project first if there is none, then hand back where to go.
       // A person pressing the button doesn't wait out the automatic backoff.
       const r = await ensureProject(store, client, jobId, { force: true });
       if (r.status === "not_configured") return Response.json({ error: "not_configured" }, { status: 503 });
       if (r.status === "error") return Response.json({ error: "service_error", kind: r.kind }, { status: 502 });
       if (r.status === "skipped") return Response.json({ error: r.reason }, { status: 409 });
+    }
+    if (a.action === "open") {
+      const after = await store.getJob(jobId);
+      const links = after?.status === "linked" && after.projectId ? companyCamLinks(after.projectId, after.projectUrl) : null;
+      return links ? Response.json({ ok: true, links }) : Response.json({ error: "busy" }, { status: 409 });
     }
     return Response.json({ ok: true });
   } catch (e) {

@@ -107,6 +107,9 @@ export function selectNeedsAttention(ctx: AttentionContext, data: AttentionData,
       for (const r of data.companycamErrors ?? []) {
         entries.push({ sortAt: 1 + r.jobNumber, item: jobItem(r, en.home.notes.companycamFailed(r.error ?? ""), "cc") });
       }
+      for (const r of data.hoverErrors ?? []) {
+        entries.push({ sortAt: 1000 + r.jobNumber, item: jobItem(r, en.home.notes.hoverFailed(r.error ?? ""), "hover") });
+      }
       return pack("syncErrors", entries);
     },
 

@@ -68,7 +68,7 @@ export async function ensureProject(
       }
       const created = await client.createProject({
         name: projectName(job), address: { street: job.street, city: job.city, state: job.state, postalCode: job.zip.slice(0, 5) },
-        contactName: `${job.firstName} ${job.lastName}`.trim() || null,
+        contact: { name: `${job.firstName} ${job.lastName}`.trim() || null, email: job.email, phone: job.phone },
       });
       if (!(await store.setLinked(jobId, { projectId: created.id, projectUrl: created.projectUrl, method: "created" }))) {
         throw new CompanyCamError("server", "CompanyCam project is already linked to another job");

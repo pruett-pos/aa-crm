@@ -16,6 +16,7 @@
     "db:migrate": "node --env-file-if-exists=.env --experimental-strip-types scripts/migrate.ts",
     "db:baseline": "node --env-file-if-exists=.env --experimental-strip-types scripts/migrate.ts --baseline",
     "cron:companycam": "node --experimental-strip-types scripts/run-cron.ts companycam scripts/companycam-sync.ts --apply",
+    "cron:hover": "node --experimental-strip-types scripts/run-cron.ts hover scripts/hover-sync.ts --apply",
     "cron:pruett": "node --experimental-strip-types scripts/run-cron.ts pruett scripts/pruett-sync.ts"
   },
   "engines": {

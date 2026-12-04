@@ -24,7 +24,7 @@ const projectJson = {
 test("create project: URL, bearer token, nested project body and address mapping", async () => {
   const { f, calls } = fake(() => json(env(projectJson), 201));
   const c = createCompanyCamClient({ token: TOKEN, fetch: f });
-  const p = await c.createProject({ name: "Miller, Dana - Job 1", address: { street: "100 Example Rd", city: "West Plains", state: "MO", postalCode: "65775" }, contactName: "Dana Miller" });
+  const p = await c.createProject({ name: "Miller, Dana - Job 1", address: { street: "100 Example Rd", city: "West Plains", state: "MO", postalCode: "65775" }, contact: { name: "Dana Miller", email: "dana@example.com", phone: "417-555-0100" } });
   assert.deepEqual(p, {
     id: "1001", name: "Miller, Dana - Job 1", projectUrl: "https://app.companycam.com/projects/1001", status: "active",
     address: { street: "100 Example Rd", city: "West Plains", state: "MO", postalCode: "65775" },
@@ -38,7 +38,7 @@ test("create project: URL, bearer token, nested project body and address mapping
   assert.deepEqual(JSON.parse(init.body as string), {
     project: {
       name: "Miller, Dana - Job 1", street_address_1: "100 Example Rd", city: "West Plains", state: "MO", postal_code: "65775", country: "US",
-      primary_contact: { name: "Dana Miller" },
+      primary_contact: { name: "Dana Miller", email: "dana@example.com", phone_number: "417-555-0100" },
     },
   });
 });

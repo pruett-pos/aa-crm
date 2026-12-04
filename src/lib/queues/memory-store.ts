@@ -1,5 +1,5 @@
 import type { DepreciationQueueRow, FollowUp, QueueStore } from "./types.ts";
-import type { CompanyCamFailRow, OwedRow, PruettFail, QuickBooksEvent, ReadyRow } from "./types.ts";
+import type { CompanyCamFailRow, HoverFailRow, OwedRow, PruettFail, QuickBooksEvent, ReadyRow } from "./types.ts";
 
 /** In-memory store for tests. Not used by the app. */
 export class MemoryQueueStore implements QueueStore {
@@ -7,6 +7,7 @@ export class MemoryQueueStore implements QueueStore {
   owed: OwedRow[] = [];
   depreciation: DepreciationQueueRow[] = [];
   companycam: CompanyCamFailRow[] = [];
+  hover: HoverFailRow[] = [];
   pruett: PruettFail = null;
   quickbooks: QuickBooksEvent[] = [];
   stages = new Map<string, string>();
@@ -16,6 +17,7 @@ export class MemoryQueueStore implements QueueStore {
   async invoicedWithBalance() { return this.owed; }
   async depreciationQueue() { return this.depreciation; }
   async companycamFailures() { return this.companycam; }
+  async hoverFailures() { return this.hover; }
   async latestPruettFailure() { return this.pruett; }
   async quickbooksErrors() { return this.quickbooks; }
   async jobStage(jobId: string) { return this.stages.get(jobId) ?? null; }

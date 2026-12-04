@@ -2,6 +2,8 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/index.ts";
 import { allow } from "@/lib/auth/rate-limit.ts";
 import { fetchAerialBestEffort } from "@/lib/aerial/index.ts";
+import { ensureHoverJobBestEffort } from "@/lib/hover/index.ts";
+import { shouldPrepareHoverJob } from "@/lib/hover/trigger.ts";
 import { ensureProjectBestEffort } from "@/lib/companycam/index.ts";
 import { getLeadStore } from "@/lib/leads/index.ts";
 import { createLead } from "@/lib/leads/logic.ts";
@@ -40,6 +42,7 @@ export async function POST(req: Request) {
       divisions: b.divisions, source: b.source, appointmentAt, overrideEstimatorId: b.overrideEstimatorId ?? null, booking: true,
     });
     ensureProjectBestEffort(r.jobId);   // never blocks or fails the lead
+    if (shouldPrepareHoverJob({ appointmentAt, divisions: b.divisions })) ensureHoverJobBestEffort(r.jobId);   // a roofing booking: the Hover job waits for the estimator; same rule, same promise
     if (appointmentAt) fetchAerialBestEffort(r.jobId);   // aerial roof estimate, in the background; never blocks or fails the booking
     return Response.json(r, { status: 201 });
   } catch (e) {

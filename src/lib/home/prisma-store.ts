@@ -3,7 +3,7 @@ import type { Division } from "../rules.ts";
 import { PM_STAGES } from "../search/logic.ts";
 import { STALE_JOB_DAYS, INVOICE_PAST_DUE_DAYS } from "./selection.ts";
 import type {
-  ActivityRow, AppointmentRow, CompanyCamErrorRow, ContractDraftRow, CrewTradeRow, DepositRow, DepreciationRow, HomeStore, InvoiceRow,
+  ActivityRow, AppointmentRow, CompanyCamErrorRow, ContractDraftRow, HoverErrorRow, CrewTradeRow, DepositRow, DepreciationRow, HomeStore, InvoiceRow,
   JobRef, JobType, OpenJobRow, PmCandidateRow, PruettRun, WonRow,
 } from "./types.ts";
 
@@ -128,6 +128,15 @@ export function createPrismaHomeStore(db: PrismaClient): HomeStore {
                j.companycam_error AS error
         FROM jobs j JOIN properties p ON p.id = j.property_id JOIN customers c ON c.id = p.customer_id
         WHERE j.companycam_status = 'error' AND j.stage::text <> ALL(${CLOSED}) ORDER BY j.job_number LIMIT 100`;
+      return rows.map((r) => ({ ...toRef(r), error: r.error }));
+    },
+
+    async hoverErrorJobs(): Promise<HoverErrorRow[]> {
+      const rows = await db.$queryRaw<(RefRow & { error: string | null })[]>`
+        SELECT j.id AS job_id, j.job_number, j.stage::text AS stage, j.job_type::text AS job_type, p.street, p.city, c.first_name, c.last_name,
+               j.hover_error AS error
+        FROM jobs j JOIN properties p ON p.id = j.property_id JOIN customers c ON c.id = p.customer_id
+        WHERE j.hover_status = 'error' AND j.stage::text <> ALL(${CLOSED}) ORDER BY j.job_number LIMIT 100`;
       return rows.map((r) => ({ ...toRef(r), error: r.error }));
     },
 

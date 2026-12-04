@@ -17,7 +17,7 @@ export default async function HomePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   const view = await loadHomeFor(user);
-  const greeting = await loadGreeting(prismaRoofusStore(), user, new Date()).catch(() => null); // a greeting problem never breaks home
+  const greeting = await loadGreeting(prismaRoofusStore(), { id: user.id, fullName: user.fullName, lang: user.role === "crew_leader" ? user.preferredLang : "en" }, new Date()).catch(() => null); // a greeting problem never breaks home
   const { imageAlt, play, stop, close, cardLabel } = en.roofus;
   const card = greeting?.show ? (
     <RoofusCard lang={user.role === "crew_leader" ? user.preferredLang : "en"} title={greeting.title} dateLabel={greeting.dateLabel} quote={greeting.quote.text} byline={greeting.byline} speech={greeting.speech} voice={greeting.voice}

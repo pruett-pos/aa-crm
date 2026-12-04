@@ -1408,7 +1408,10 @@ export const en = {
     } as Record<string, string>,
   },
   roofus: {
+    // Chosen by company time (America/Chicago): morning before noon, afternoon noon to 5 PM, evening after 5 PM.
     goodMorning: (first: string) => `Good morning, ${first}!`,
+    goodAfternoon: (first: string) => `Good afternoon, ${first}!`,
+    goodEvening: (first: string) => `Good evening, ${first}!`,
     imageAlt: "Roofus, A&A's mascot: a black French bulldog with a navy collar and a gold ROOFUS tag",
     play: "Play",
     stop: "Stop",

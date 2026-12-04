@@ -228,3 +228,59 @@ test("voice: Russian stays ru-RU and never uses an Australian voice", () => {
   assert.equal(speechLang("en"), "en-AU");
   assert.equal(speechLang(undefined), "en-AU");
 });
+
+// ---- good morning / afternoon / evening, by company time ----
+import { companyHour, dayPart } from "../src/lib/roofus/greeting.ts";
+import { crewStrings } from "../src/i18n/crew.ts";
+import { ru as ruStrings } from "../src/i18n/ru.ts";
+import { readFileSync } from "node:fs";
+
+const titleAt = (iso: string, lang?: string | null) => greetingFor({ fullName: "Ann Smith", now: new Date(iso), seenOn: null, voice: true, lang }).title;
+
+test("greeting by company time, winter (CST = UTC-6): boundaries 11:59, 12:00, 4:59 PM, 5:00 PM", () => {
+  assert.equal(titleAt("2026-12-04T17:59:00Z"), "Good morning, Ann!");     // 11:59 AM
+  assert.equal(titleAt("2026-12-04T18:00:00Z"), "Good afternoon, Ann!");   // 12:00 PM
+  assert.equal(titleAt("2026-12-04T22:59:00Z"), "Good afternoon, Ann!");   // 4:59 PM
+  assert.equal(titleAt("2026-12-04T23:00:00Z"), "Good evening, Ann!");     // 5:00 PM
+});
+
+test("greeting by company time, summer (CDT = UTC-5): the same boundaries", () => {
+  assert.equal(titleAt("2026-07-04T16:59:00Z"), "Good morning, Ann!");
+  assert.equal(titleAt("2026-07-04T17:00:00Z"), "Good afternoon, Ann!");
+  assert.equal(titleAt("2026-07-04T21:59:00Z"), "Good afternoon, Ann!");
+  assert.equal(titleAt("2026-07-04T22:00:00Z"), "Good evening, Ann!");
+});
+
+test("the early hours and midnight are morning/evening in company time, whatever UTC says", () => {
+  assert.equal(dayPart(new Date("2026-12-04T06:00:00Z")), "morning");   // 12:00 AM Central (hour 0, not 24)
+  assert.equal(companyHour(new Date("2026-12-04T06:00:00Z")), 0);
+  assert.equal(dayPart(new Date("2026-12-04T05:59:00Z")), "evening");   // 11:59 PM Central the day before
+  assert.equal(dayPart(new Date("2026-12-04T13:00:00Z")), "morning");   // 7 AM Central, already afternoon in UTC+
+  assert.equal(companyHour(new Date("2026-12-04T23:00:00Z")), 17);
+});
+
+test("daylight-saving change days keep the boundaries in company time", () => {
+  assert.equal(dayPart(new Date("2026-03-08T16:59:00Z")), "morning");    // 11:59 AM CDT after spring forward
+  assert.equal(dayPart(new Date("2026-03-08T17:00:00Z")), "afternoon");  // noon CDT
+  assert.equal(dayPart(new Date("2026-11-01T17:59:00Z")), "morning");    // 11:59 AM CST after fall back
+  assert.equal(dayPart(new Date("2026-11-01T18:00:00Z")), "afternoon");
+});
+
+test("the spoken greeting starts with the same time-of-day greeting as the card title", () => {
+  for (const iso of ["2026-12-04T17:59:00Z", "2026-12-04T18:00:00Z", "2026-12-04T23:00:00Z"]) {
+    const g = greetingFor({ fullName: "Ann Smith", now: new Date(iso), seenOn: null, voice: true });
+    assert.ok(g.speech.startsWith(g.title), g.speech);
+  }
+});
+
+test("crew leaders who chose Russian get the Russian greetings; everyone else English", () => {
+  assert.equal(titleAt("2026-12-04T17:59:00Z", "ru"), "Доброе утро, Ann!");
+  assert.equal(titleAt("2026-12-04T18:00:00Z", "ru"), "Добрый день, Ann!");
+  assert.equal(titleAt("2026-12-04T23:00:00Z", "ru"), "Добрый вечер, Ann!");
+  assert.equal(titleAt("2026-12-04T23:00:00Z", "en"), "Good evening, Ann!");
+  assert.equal(titleAt("2026-12-04T23:00:00Z", null), "Good evening, Ann!");
+  const s = crewStrings("ru").roofus;
+  assert.equal(s.imageAlt, crewStrings("en").roofus.imageAlt, "untranslated Roofus strings fall back to English");
+  assert.ok(ruStrings.roofus.goodAfternoon("X").includes("X"));
+  assert.match(readFileSync("src/i18n/ru.ts", "utf8"), /NEW \(Dec 2026\): Roofus greeting by time of day; needs native-speaker review/);
+});

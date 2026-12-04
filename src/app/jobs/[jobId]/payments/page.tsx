@@ -28,7 +28,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ jobId
 
   return (
     <>
-      <p><Link href="/jobs">{en.jobs.back}</Link></p>
+      <p><Link href={`/jobs/${job.id}`}>{en.jobOverview.backToJob(job.jobNumber)}</Link></p>
       <h1>{en.payments.title(job.jobNumber)}</h1>
       <PaymentsClient
         jobId={job.id}

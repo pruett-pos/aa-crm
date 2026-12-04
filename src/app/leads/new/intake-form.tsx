@@ -96,7 +96,12 @@ export function IntakeForm({ estimators }: { estimators: { id: string; fullName:
               <li key={h.id}>
                 <strong>{h.firstName} {h.lastName}</strong> <span className="muted">{h.phone ?? h.email ?? ""}</span>
                 <div className="muted small-text">
-                  {h.properties.map((p) => `${p.street}, ${p.city}${p.jobs.length ? ` (job ${p.jobs.map((j) => j.jobNumber).join(", ")})` : ""}`).join(" | ")}
+                  {h.properties.map((p, pi) => (
+                    <span key={p.id}>
+                      {pi > 0 && " | "}{p.street}, {p.city}
+                      {p.jobs.length > 0 && <>{" ("}{en.jobs.number.toLowerCase()} {p.jobs.map((j, ji) => <span key={j.id}>{ji > 0 && ", "}<a href={`/jobs/${j.id}`}>{j.jobNumber}</a></span>)}{")"}</>}
+                    </span>
+                  ))}
                 </div>
                 <button type="button" className={h.id === customerId ? "small" : "secondary small"} onClick={() => pickCustomer(h)}>
                   {h.id === customerId ? `${en.leads.useCustomer} ✓` : en.leads.useCustomer}

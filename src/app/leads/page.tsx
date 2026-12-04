@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth/index.ts";
 import { getLeadStore } from "@/lib/leads/index.ts";
 import { canTakeLeads } from "@/lib/leads/logic.ts";
 import { en } from "@/i18n/en.ts";
+import { StageBadge } from "@/app/stage-badge.tsx";
 
 // CSR and admin.
 export default async function LeadsPage() {
@@ -31,13 +32,13 @@ export default async function LeadsPage() {
           <tbody>
             {leads.map((l) => (
               <tr key={l.jobId}>
-                <td>{l.jobNumber}</td>
+                <td><Link href={`/jobs/${l.jobId}`}>{l.jobNumber}</Link></td>
                 <td>{l.customerName}<br /><span className="muted small-text">{l.phone ?? ""}</span></td>
                 <td>{l.street}, {l.city}<br /><span className="muted small-text">{en.leads.markets[l.market]}</span></td>
                 <td>{en.leads.jobTypes[l.jobType as "retail" | "insurance"] ?? l.jobType}<br />
                   <span className="muted small-text">{l.divisions.map((d) => en.leads.divisionNames[d]).join(", ")}</span></td>
                 <td>{en.leads.sources[l.source]}</td>
-                <td>{l.stage.replaceAll("_", " ")}</td>
+                <td><StageBadge stage={l.stage} /></td>
                 <td>
                   {l.needsReview ? <span className="badge">{en.leads.needsReview}</span>
                     : l.needsAssignment ? <span className="warn">{en.leads.needsAssignment}</span>

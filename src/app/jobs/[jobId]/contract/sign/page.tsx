@@ -15,7 +15,7 @@ export default async function SignPage({ params }: { params: Promise<{ jobId: st
 
   const job = await getScopeStore().getJob(jobId);
   if (!job) notFound();
-  if (!canWriteScopes(user, job)) redirect(`/jobs`);
+  if (!canWriteScopes(user, job)) redirect(`/jobs/${jobId}`);
 
   const contracts = getContractStore();
   const [info, doc] = await Promise.all([contracts.getContractJob(jobId), contracts.getLiveContract(jobId)]);

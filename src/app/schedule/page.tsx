@@ -31,7 +31,7 @@ function Table({ items, withDate }: { items: BoardItem[]; withDate: boolean }) {
         {items.map((i) => (
           <tr key={`${i.jobId}-${i.division}`}>
             {withDate && <td>{i.installDate ?? ""}</td>}
-            <td><Link href={`/jobs/${i.jobId}/production`}>{i.jobNumber}</Link></td>
+            <td><Link href={`/jobs/${i.jobId}`}>{i.jobNumber}</Link></td>
             <td>{tradeName(i.division)}</td>
             <td>{i.propertyAddress}{i.customerName ? <span className="muted small-text"> · {i.customerName}</span> : null}</td>
             <td>{i.crewLeaderName ?? <span className="muted">{en.production.noCrew}</span>}</td>

@@ -5,10 +5,11 @@ import { getScopeStore } from "@/lib/scopes/index.ts";
 import { canReadScopes } from "@/lib/scopes/service.ts";
 import { canViewPayments } from "@/lib/payments/logic.ts";
 import { hasRole } from "@/lib/auth/roles.ts";
-import { STAGES } from "@/lib/rules.ts";
 import { getWorkOrderStore } from "@/lib/workorders/index.ts";
 import { en } from "@/i18n/en.ts";
+import { StageBadge } from "@/app/stage-badge.tsx";
 
+// Every row goes to the job's overview page; the scope, payments, production and closeout pages are tabs there.
 export default async function JobsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -22,7 +23,7 @@ export default async function JobsPage() {
   for (const j of all) {
     const scopes = canReadScopes(user, j, await store.divisionManagerIds(j.divisions));
     const payments = canViewPayments(user, j);
-    if (scopes || payments) visible.push({ j, scopes, payments });
+    if (scopes || payments) visible.push(j);
   }
 
   return (
@@ -31,30 +32,23 @@ export default async function JobsPage() {
       {visible.length === 0 ? (
         <p className="muted">{en.jobs.empty}</p>
       ) : (
-        <ul className="list">
-          {visible.map(({ j, scopes, payments }) => (
+        <ul className="job-list">
+          {visible.map((j) => (
             <li key={j.id}>
-              <strong>{en.jobs.number} {j.jobNumber}</strong>{" "}
-              {needingColors.has(j.id) && (user.role === "admin" || (user.role === "estimator" && j.estimatorId === user.id)) && (
-                <Link href={`/jobs/${j.id}/production`} className="warn">{en.jobs.colorsNeeded(needingColors.get(j.id) ?? 0)}</Link>
-              )}{" "}
-              <span className="muted">
-                {en.jobs.types[j.jobType]} · {j.divisions.join(", ").replaceAll("_", " ")} · {j.stage.replaceAll("_", " ")}
-              </span>{" "}
-              {scopes && <Link href={`/jobs/${j.id}/scope`}>{en.jobs.openScope}</Link>}
-              {scopes && payments && " · "}
-              {payments && <Link href={`/jobs/${j.id}/payments`}>{en.payments.openPayments}</Link>}
-              {(scopes || payments) && STAGES.indexOf(j.stage) >= STAGES.indexOf("closeout_punchlist") && (
-                <>{" · "}<Link href={`/jobs/${j.id}/closeout`}>{en.closeout.openCloseout}</Link></>
-              )}
-              {scopes && STAGES.indexOf(j.stage) >= STAGES.indexOf("contract_signed") && (
-                <>{(scopes || payments) && " · "}<Link href={`/jobs/${j.id}/production`}>{en.production.openProduction}</Link></>
-              )}
+              <Link href={`/jobs/${j.id}`} className="job-row">
+                <strong>{en.jobs.number} {j.jobNumber}</strong>
+                <StageBadge stage={j.stage} />
+                <span className="muted">
+                  {en.jobs.types[j.jobType]} · {j.divisions.map((d) => en.leads.divisionNames[d]).join(", ")}
+                </span>
+                {needingColors.has(j.id) && (user.role === "admin" || (user.role === "estimator" && j.estimatorId === user.id)) && (
+                  <span className="warn">{en.jobs.colorsNeeded(needingColors.get(j.id) ?? 0)}</span>
+                )}
+              </Link>
             </li>
           ))}
         </ul>
       )}
-      <p><Link href="/">{en.home.back}</Link></p>
     </>
   );
 }

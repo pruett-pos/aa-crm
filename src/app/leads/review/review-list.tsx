@@ -5,6 +5,7 @@ import { useState } from "react";
 import { en } from "@/i18n/en.ts";
 import { DIVISIONS, MARKETS } from "@/lib/leads/types.ts";
 import type { Division } from "@/lib/rules.ts";
+import Link from "next/link";
 
 type Lead = { jobId: string; jobNumber: number; customerName: string; phone: string | null; address: string; market: string; jobType: string; divisions: Division[] };
 const errText = (code?: string) => (en.leads.errors as Record<string, string>)[code ?? ""] ?? en.leads.errors.generic;
@@ -35,7 +36,7 @@ function Row({ lead, estimators }: { lead: Lead; estimators: { id: string; fullN
 
   return (
     <div className="panel">
-      <h2>{en.jobs.number} {lead.jobNumber}: {lead.customerName}</h2>
+      <h2><Link href={`/jobs/${lead.jobId}`}>{en.jobs.number} {lead.jobNumber}</Link>: {lead.customerName}</h2>
       <p className="muted">{lead.phone ?? ""} · {lead.address}</p>
       <div className="grid3">
         <div>

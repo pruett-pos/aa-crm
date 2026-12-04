@@ -22,5 +22,5 @@ export async function GET(_req: Request, { params }: Ctx) {
   const cc = await getCompanyCamStore().getJob(jobId);
   if (!cc) return Response.json({ error: "not_found" }, { status: 404 });
   const view = await photosFor(getCompanyCamClient(), cc);
-  return Response.json({ ...view, canManage: canManageProject(actor, job), canUnlink: canUnlinkProject(actor), linkMethod: cc.linkMethod });
+  return Response.json({ ...view, canManage: canManageProject(actor, job), canUnlink: canUnlinkProject(actor), canUpload: actor.role !== "crew_leader", linkMethod: cc.linkMethod });
 }

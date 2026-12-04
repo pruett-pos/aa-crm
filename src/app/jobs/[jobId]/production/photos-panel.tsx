@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { en } from "@/i18n/en.ts";
+import { TakePhoto } from "./take-photo.tsx";
 import type { PhotosView } from "@/lib/companycam/logic.ts";
 
-type Data = (PhotosView & { canManage?: boolean; canUnlink?: boolean }) | { state: "failed" };
+type Data = (PhotosView & { canManage?: boolean; canUnlink?: boolean; canUpload?: boolean }) | { state: "failed" };
 type Found = { id: string; name: string | null; address: string; linkedToJob: boolean };
 type Msg = { ok: boolean; text: string } | null;
 const errText = (code?: string) => (en.photos.errors as Record<string, string>)[code ?? ""] ?? en.photos.errors.generic;
@@ -81,6 +82,7 @@ export function PhotosPanel({ jobId }: { jobId: string }) {
             {data.state === "ok" && <span className="muted"> · {en.photos.count(data.count, data.hasMore)}</span>}
           </p>
           {data.state === "error" && <p className="muted">{en.photos.unavailable}</p>}
+          {data.canUpload && <TakePhoto jobId={jobId} onDone={() => void load()} />}
           {data.state === "ok" && data.photos.length === 0 && <p className="muted">{en.photos.none}</p>}
           {data.state === "ok" && data.photos.length > 0 && (
             <>

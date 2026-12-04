@@ -4,8 +4,9 @@ import { buildCsp, newNonce } from "./lib/security-headers.ts";
 
 const SESSION_COOKIE = "aa_session";
 // /api/leads/website is called by the website's form handler. It has its own secret-header check.
+// /api/photo-handoff/ is where CompanyCam downloads a just-taken photo; one-time unguessable token, 5 minutes.
 // /api/health is called by Railway and uptime monitors; it returns only ok or down.
-const PUBLIC_PREFIXES = ["/login", "/api/auth/", "/api/leads/website", "/api/health"];
+const PUBLIC_PREFIXES = ["/login", "/api/auth/", "/api/leads/website", "/api/health", "/api/photo-handoff/"];
 
 // WHY THE PROXY ONLY CHECKS THAT A SESSION COOKIE EXISTS (and does not look the session up):
 // A real check means a database read on every request, including every page and asset, and this runs before the

@@ -211,3 +211,31 @@ a.tap { display: inline-flex; align-items: center; min-height: 44px; font-weight
 .action-link { color: var(--navy); text-decoration: underline; }
 .goal-bar { height: 14px; margin: 0.75rem 0 0.25rem; background: #e7e1d1; border-radius: 7px; overflow: hidden; }
 .goal-bar span { display: block; height: 100%; background: var(--navy); }
+
+/* ---- Field work on a tablet: 48px minimum touch targets on estimator screens ---- */
+.field-work button, .field-work .button, .field-work .tab, .field-work select, .field-work input:not([type="checkbox"]) {
+  min-height: 48px; touch-action: manipulation;
+}
+.field-work .row { gap: 0.75rem; }
+button.big, a.button.big { min-height: 56px; padding: 0.75rem 1.5rem; font-size: 1.125rem; }
+a.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; padding: 0.5rem 1rem; border-radius: 6px; background: #1F3A5F; color: #fff; }
+a.button.secondary { background: transparent; color: #1F3A5F; border: 1px solid #1F3A5F; }
+
+.present { position: fixed; inset: 0; z-index: 50; overflow: auto; background: #FAF7F0; padding: 1.5rem 2rem; display: flex; flex-direction: column; gap: 1rem; }
+.present-top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.present-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; flex: 1; }
+.present-card { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 0.5rem; padding: 1.5rem; border: 3px solid #d9d2c3; border-radius: 12px; background: #fff; color: #1A1A1A; cursor: pointer; }
+.present-card.on { border-color: #D4A24C; box-shadow: 0 0 0 3px #D4A24C33; }
+.present-card:disabled { cursor: default; }
+.present-tier { font-size: 1.5rem; font-weight: 700; color: #1F3A5F; }
+.present-price { font-size: 2.75rem; font-weight: 800; }
+.present-monthly { font-size: 1.125rem; color: #555; }
+.present-incl { margin-top: 0.5rem; font-weight: 600; }
+.present-card ul { margin: 0; padding-left: 1.25rem; flex: 1; font-size: 1.0625rem; line-height: 1.5; }
+.present-pick { margin-top: 0.75rem; text-align: center; padding: 0.75rem; border-radius: 8px; background: #1F3A5F; color: #fff; font-weight: 600; }
+.present-card.on .present-pick { background: #D4A24C; color: #1A1A1A; }
+.present-bottom { display: flex; justify-content: flex-end; align-items: center; gap: 1.5rem; }
+.present-total { font-size: 1.5rem; font-weight: 700; }
+.stepper { display: inline-flex; align-items: center; gap: 0.25rem; }
+.stepper input { width: 5rem; text-align: center; }
+.stepper button { min-width: 48px; min-height: 48px; font-size: 1.25rem; }

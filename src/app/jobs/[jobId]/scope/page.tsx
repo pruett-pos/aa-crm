@@ -5,6 +5,8 @@ import { getScopeStore } from "@/lib/scopes/index.ts";
 import { loadScopeData } from "@/lib/scopes/load.ts";
 import { getContractStore } from "@/lib/contracts/index.ts";
 import { loadContractInfo } from "@/lib/contracts/load.ts";
+import { getMeasurementStore } from "@/lib/measurements/index.ts";
+import { defaultSquares } from "@/lib/measurements/defaults.ts";
 import { hasRole } from "@/lib/auth/roles.ts";
 import { en } from "@/i18n/en.ts";
 import { ScopeBuilder } from "./scope-builder.tsx";
@@ -20,12 +22,14 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
   const data = await loadScopeData(getScopeStore(), user, jobId);
   if (data.status === "not_found") notFound();
   if (data.status === "forbidden") redirect("/jobs");
+  const latest = (await getMeasurementStore().list(jobId))[0];
   const contract = await loadContractInfo(getContractStore(), jobId);
 
   return (
     <>
       <p><Link href={`/jobs/${data.job.id}`}>{en.jobOverview.backToJob(data.job.jobNumber)}</Link></p>
       <h1>{en.scope.title(data.job.jobNumber)}</h1>
+      {data.canEdit && <p><Link className="button big" href={`/jobs/${data.job.id}/present`}>{en.present.openButton}</Link></p>}
       <MeasurementsPanel jobId={data.job.id} />
       <ScopeBuilder
         jobId={data.job.id}
@@ -36,6 +40,7 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
         initial={data.scopes}
         divisions={data.divisions}
         chosen={Object.fromEntries((contract?.trades ?? []).map((t) => [t.division, t.selectedTier]))}
+        defaultSquares={defaultSquares(latest?.roofAreaSqft)}
         locked={contract?.document?.status === "signed"}
       />
       {contract && <ContractPanel jobId={data.job.id} canEdit={data.canEdit} info={contract} />}

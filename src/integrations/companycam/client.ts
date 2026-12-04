@@ -94,7 +94,7 @@ export function createCompanyCamClient(cfg: CompanyCamConfig) {
     const headers: Record<string, string> = { Authorization: `Bearer ${cfg.token}`, Accept: "application/json" };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     // The log records the endpoint path only: no token, no query (which can hold an address), no body, no project id.
-    const endpoint = `${method} ${path.replace(/^\/projects\/(?!search(?:\/|$))[^/]+/, "/projects/:id")}`;
+    const endpoint = `${method} ${path.replace(/^\/projects\/(?!search(?:\/|$))[^/]+/, "/projects/:id").replace(/^\/photos\/[^/]+/, "/photos/:id")}`;
 
     let res: Response;
     try {
@@ -155,6 +155,24 @@ export function createCompanyCamClient(cfg: CompanyCamConfig) {
     async listPhotos(projectId: string, limit = 100): Promise<{ photos: CcPhoto[]; hasMore: boolean }> {
       const { data, meta } = await call("GET", `/projects/${encodeURIComponent(projectId)}/photos`, { query: { limit: Math.min(100, Math.max(1, limit)) } });
       return { photos: (Array.isArray(data) ? data : []).map(normalizePhoto), hasMore: meta?.has_next === true };
+    },
+
+    /**
+     * Add a photo to a project from a public image address: CompanyCam downloads it from `uri`. Not verified against a
+     * live account yet (the repo had no upload before); the request shape follows CompanyCam's public API.
+     */
+    async uploadPhoto(projectId: string, a: { uri: string; capturedAt: Date }): Promise<{ id: string }> {
+      const { data } = await call("POST", `/projects/${encodeURIComponent(projectId)}/photos`, {
+        body: { photo: { uri: a.uri, captured_at: Math.floor(a.capturedAt.getTime() / 1000) } },
+      });
+      const id = data?.id === undefined || data?.id === null ? "" : String(data.id);
+      if (!id) throw new CompanyCamError("server", "Unexpected response from CompanyCam");
+      return { id };
+    },
+
+    /** A caption is stored as a comment on the photo. */
+    async addPhotoCaption(photoId: string, text: string): Promise<void> {
+      await call("POST", `/photos/${encodeURIComponent(photoId)}/comments`, { body: { comment: { content: text } } });
     },
   };
 }

@@ -3,11 +3,13 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/index.ts";
 import { getJobOverviewStore } from "@/lib/jobs/index.ts";
 import { getScopeStore } from "@/lib/scopes/index.ts";
+import { canWriteScopes } from "@/lib/scopes/service.ts";
 import { jobAccess } from "@/lib/jobs/access.ts";
 import { nextStep } from "@/lib/jobs/next-step.ts";
 import { balanceDueCents } from "@/lib/rules.ts";
 import { en } from "@/i18n/en.ts";
 import { StageBadge } from "@/app/stage-badge.tsx";
+import { TakePhoto } from "./production/take-photo.tsx";
 import { AdvanceButton } from "./advance-button.tsx";
 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -34,6 +36,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress)}`;
   const telUrl = job.customer.phone ? `tel:${job.customer.phone.replace(/[^\d+]/g, "")}` : null;
   const contract = job.contractCents;
+  const canPresent = canWriteScopes(user, { id: job.id, stage: job.stage as never, divisions: job.divisions, estimatorId: job.estimatorId, productionManagerId: job.productionManagerId });
 
   return (
     <>
@@ -57,6 +60,12 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
       ) : (
         <p className="muted next-step-none">{["lost", "cancelled_after_approval"].includes(job.stage) ? en.jobOverview.closedJob : en.jobOverview.nothingNext}</p>
       )}
+
+      {canPresent && (
+        <p className="noprint"><Link className="button big" href={`/jobs/${job.id}/present`}>{en.present.openButton}</Link></p>
+      )}
+
+      {["admin", "estimator", "production_manager"].includes(user.role) && <TakePhoto jobId={job.id} />}
 
       {access.tabs.length > 0 && (
         <nav className="job-tabs noprint" aria-label={en.jobOverview.tabsLabel}>

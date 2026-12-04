@@ -1,31 +1,22 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/index.ts";
-import { navFor } from "@/lib/nav/items.ts";
-import { en } from "@/i18n/en.ts";
+import { loadHomeFor } from "@/lib/home/index.ts";
+import { NeedsAttention } from "./home/needs-attention.tsx";
+import { EstimatorDay } from "./home/estimator-day.tsx";
+import { CsrHome } from "./home/csr-home.tsx";
+import { CrewToday } from "./home/crew-today.tsx";
+
+// Each role lands on what needs them today. What each role may see is decided in src/lib/home (role-scoped queries).
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-
-  // The menu is the source of truth for what this role can open; home just puts the main ones in big, easy targets.
-  const nav = navFor(user.role);
-  const start = nav.tabs.filter((i) => i.key !== "home");
-
-  return (
-    <>
-      <h1>{en.home.greeting(user.fullName)}</h1>
-      <p>
-        {en.home.roleLabel}: <span className="badge">{en.roles[user.role]}</span>
-      </p>
-      <p className="muted">{en.home.welcomeBack} {en.home.jobsHint}</p>
-      {start.length > 0 && (
-        <div className="home-grid">
-          {start.map((i) => (
-            <Link key={i.key} href={i.href} className="home-card">{i.label}</Link>
-          ))}
-        </div>
-      )}
-    </>
-  );
+  const view = await loadHomeFor(user);
+  switch (view.kind) {
+    case "attention": return <NeedsAttention groups={view.groups} />;
+    case "estimator": return <EstimatorDay view={view} />;
+    case "csr": return <CsrHome view={view} />;
+    case "crew": return <CrewToday view={view} />;
+  }
 }

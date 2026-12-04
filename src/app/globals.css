@@ -192,3 +192,22 @@ a.tap { display: inline-flex; align-items: center; min-height: 44px; font-weight
 .job-row:hover { background: #fbf1dc; }
 .panel dl div { gap: 1rem; }
 .panel dd { text-align: right; }
+
+/* ---------- Home screens (phone first: one column, 44px+ targets) ---------- */
+.home-columns { display: grid; grid-template-columns: 1fr; gap: 0 1rem; align-items: start; }
+@media (min-width: 900px) { .home-columns { grid-template-columns: 1fr 1fr; } }
+.home-group h2 { display: flex; align-items: center; gap: 0.5rem; }
+.count-on { background: var(--brass); color: var(--ink); }
+.home-item { flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.home-item-main { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.home-item-sub { font-size: 0.875rem; }
+.home-item-note { font-size: 0.9375rem; }
+.home-item-next { font-size: 0.9375rem; font-weight: 700; color: var(--navy); }
+.new-call { margin-top: 1rem; }
+.appt { padding: 0.5rem 0 0.75rem; border-bottom: 1px solid #eee9dc; }
+.appt p { margin: 0.125rem 0; }
+.appt-time { font-size: 1.125rem; color: var(--navy); }
+.appt-actions { display: flex; flex-direction: column; gap: 0.125rem; }
+.action-link { color: var(--navy); text-decoration: underline; }
+.goal-bar { height: 14px; margin: 0.75rem 0 0.25rem; background: #e7e1d1; border-radius: 7px; overflow: hidden; }
+.goal-bar span { display: block; height: 100%; background: var(--navy); }

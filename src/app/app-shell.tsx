@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth/index.ts";
 import { navFor } from "@/lib/nav/items.ts";
 import { en } from "@/i18n/en.ts";
 import { SidebarLinks, TabBar } from "./nav-links.tsx";
+import { SearchBox } from "./search-box.tsx";
 import { SignOutButton } from "./sign-out-button.tsx";
 
 /** Persistent navigation around every signed-in page: a left sidebar on desktop, a bottom tab bar under 900px. */
@@ -16,6 +17,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
     <div className="shell">
       <aside className="sidebar noprint">
         <div className="brand">{en.appName}</div>
+        <SearchBox variant="sidebar" />
         <SidebarLinks items={everything} />
         <div className="sidebar-foot">
           <p className="small-text">{en.nav.signedInAs} {user.fullName}<br /><span className="badge">{en.roles[user.role]}</span></p>
@@ -23,6 +25,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <div className="shell-body">
+        <SearchBox variant="top" />
         <main>{children}</main>
       </div>
       <TabBar tabs={nav.tabs} more={nav.more}>

@@ -937,6 +937,14 @@ export const en = {
     close: "Close menu",
     signedInAs: "Signed in as",
   },
+  search: {
+    label: "Search",
+    placeholder: "Search name, address, phone (press /)",
+    searching: "Searching...",
+    none: "Nothing found.",
+    failed: "Search failed. Try again.",
+    matched: { job: "Job number", customer: "Customer name", address: "Address", phone: "Phone number" },
+  },
   stages: {
     new_lead: "New lead",
     appointment_set: "Appointment set",

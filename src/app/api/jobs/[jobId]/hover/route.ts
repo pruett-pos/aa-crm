@@ -4,7 +4,7 @@ import { allow } from "@/lib/auth/rate-limit.ts";
 import { canManageProject } from "@/lib/companycam/logic.ts";
 import { getHoverLinkStore, hoverEnsureDeps } from "@/lib/hover/index.ts";
 import { ensureHoverJob } from "@/lib/hover/link.ts";
-import { hoverLinks } from "@/lib/links/open.ts";
+import { hoverFallback, hoverLinks } from "@/lib/links/open.ts";
 
 type Ctx = { params: Promise<{ jobId: string }> };
 const Body = z.object({ action: z.enum(["open", "retry"]) });
@@ -27,8 +27,12 @@ export async function POST(req: Request, { params }: Ctx) {
 
   // A person pressing the button doesn't wait out the automatic backoff.
   const r = await ensureHoverJob(hoverEnsureDeps(), jobId, { force: true });
-  if (r.status === "not_configured") return Response.json({ error: "not_configured" }, { status: 503 });
-  if (r.status === "error") return Response.json({ error: "service_error", kind: r.kind }, { status: 502 });
+  // "Open in Hover" never just fails: when the CRM cannot create or find the Hover job, the person is sent to Hover's own page to
+  // add it by hand (the next press matches it by address and links it). A retry from the sync-errors queue still reports the failure.
+  const fallback = (reason: "not_configured" | "service_error", kind?: string) =>
+    Response.json({ ok: true, fallback: hoverFallback(reason, kind) });
+  if (r.status === "not_configured") return parsed.data.action === "open" ? fallback("not_configured") : Response.json({ error: "not_configured" }, { status: 503 });
+  if (r.status === "error") return parsed.data.action === "open" ? fallback("service_error", r.kind) : Response.json({ error: "service_error", kind: r.kind }, { status: 502 });
   if (r.status === "skipped" && r.reason !== "busy") return Response.json({ error: r.reason }, { status: 409 });
   const after = await store.getJob(jobId);
   const links = after?.status === "linked" && after.hoverJobId ? hoverLinks(after.hoverJobId, after.webUrl) : null;

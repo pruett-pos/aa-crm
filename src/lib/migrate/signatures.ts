@@ -31,4 +31,5 @@ export const SIGNATURES: Record<string, Signature> = {
   "016_rate_limits": { tables: ["rate_limits"], indexes: ["rate_limits_reset_idx"] },
   "017_pruett_sync": { tables: ["pruett_sync_runs", "product_price_history"], columns: ["products.cost_cents", "products.active", "products.source"], indexes: ["pruett_sync_runs_started_idx", "product_price_history_product_idx"] },
   "018_estimator_goal": { columns: ["users.monthly_goal_cents"] },
+  "020_job_type_unconfirmed": { columns: ["jobs.job_type_unconfirmed"] },
 };

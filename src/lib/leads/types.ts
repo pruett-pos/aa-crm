@@ -12,6 +12,10 @@ export const DIVISIONS: readonly Division[] = [
 export const MARKETS: readonly Market[] = ["west_plains", "springfield", "nw_arkansas"];
 
 export type LeadJobType = "retail" | "insurance";
+/** What a CSR may pick on the form. "unsure" is saved as retail and flagged for the estimator to confirm. */
+export type LeadJobTypeChoice = LeadJobType | "unsure";
+
+export type EstimatorOption = { id: string; fullName: string; market: Market | null };
 
 export type CustomerRow = {
   id: string; firstName: string; lastName: string; phone: string | null; email: string | null;
@@ -25,7 +29,7 @@ export type CustomerHit = CustomerRow & {
 
 export type NewJob = {
   propertyId: string; jobType: LeadJobType; divisions: Division[]; stage: Stage; source: LeadSource;
-  needsReview: boolean; appointmentAt: Date | null; estimatorId: string | null;
+  needsReview: boolean; jobTypeUnconfirmed?: boolean; appointmentAt: Date | null; estimatorId: string | null;
   productionManagerId: string | null; createdBy: string | null;
 };
 
@@ -54,13 +58,19 @@ export interface LeadTx {
   updateReviewedJob(jobId: string, u: { jobType: LeadJobType; divisions: Division[]; estimatorId: string | null; productionManagerId: string | null }): Promise<void>;
   updatePropertyMarket(propertyId: string, market: Market): Promise<void>;
   logEvent(system: string, payload: unknown): Promise<void>;
+  /** Appointment times of one estimator between two moments. Takes a per-estimator lock so two bookings cannot both see a slot as free. */
+  estimatorAppointments(estimatorId: string, from: Date, to: Date): Promise<Date[]>;
 }
 
 export interface LeadStore {
   searchCustomers(q: { phoneDigits: string | null; text: string | null }): Promise<CustomerHit[]>;
   getPmRows(): Promise<PmRow[]>;
   isActiveEstimator(userId: string): Promise<boolean>;
-  listEstimators(): Promise<{ id: string; fullName: string }[]>;
+  listEstimators(): Promise<EstimatorOption[]>;
+  /** Everyone's appointments in a window, for the booking grid. */
+  appointmentsBetween(from: Date, to: Date): Promise<{ estimatorId: string; at: Date }[]>;
+  /** Display names for people the banner mentions. */
+  userNames(ids: string[]): Promise<Record<string, string>>;
   listReviewQueue(): Promise<LeadListItem[]>;
   listLeads(limit: number): Promise<LeadListItem[]>;
   upsertSpend(source: LeadSource, month: string, spendCents: number): Promise<void>;

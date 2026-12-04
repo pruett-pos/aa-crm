@@ -156,6 +156,7 @@ model Job {
   source              LeadSource
   onlineQuote         Boolean    @default(false) @map("online_quote")
   needsReview         Boolean    @default(false) @map("needs_review")
+  jobTypeUnconfirmed  Boolean    @default(false) @map("job_type_unconfirmed")
   createdBy           String?    @map("created_by") @db.Uuid
   appointmentAt       DateTime?  @map("appointment_at") @db.Timestamptz()
   installDate         DateTime?  @map("install_date") @db.Date

@@ -2,16 +2,17 @@ import type { Role } from "../auth/roles.ts";
 import { can } from "../auth/roles.ts";
 import type { Division, Stage } from "../rules.ts";
 import { normalizePhone, phoneSearchDigits } from "./phone.ts";
-import { routeLead, type Market, type RouteResult } from "./routing.ts";
+import { pickPm, routeLead, type Market, type RouteResult } from "./routing.ts";
+import { SLOT_MINUTES, isSlotFree, isValidSlotStart } from "./slots.ts";
 import {
-  DIVISIONS, LEAD_SOURCES, MARKETS, type CustomerHit, type CustomerRow, type LeadJobType, type LeadSource,
+  DIVISIONS, LEAD_SOURCES, MARKETS, type CustomerHit, type CustomerRow, type LeadJobType, type LeadJobTypeChoice, type LeadSource,
   type LeadStore, type PropertyRow,
 } from "./types.ts";
 
 export type LeadErrorCode =
   | "not_found" | "name_invalid" | "contact_required" | "phone_invalid" | "email_invalid" | "address_invalid"
   | "market_invalid" | "job_type_invalid" | "division_invalid" | "source_invalid" | "appointment_invalid"
-  | "estimator_invalid" | "not_in_review" | "query_too_short" | "month_invalid" | "amount_invalid" | "forbidden";
+  | "estimator_invalid" | "slot_taken" | "slot_invalid" | "phone_required" | "not_in_review" | "query_too_short" | "month_invalid" | "amount_invalid" | "forbidden";
 
 export class LeadError extends Error {
   code: LeadErrorCode;
@@ -89,7 +90,10 @@ export type CreateLeadInput = {
   divisions: string[];
   source: string;
   appointmentAt?: Date | null;
+  /** The estimator chosen in the booking grid (or by hand). Wins over routing; the division's PM is still recorded. */
   overrideEstimatorId?: string | null;
+  /** The booking screen sets this: the time must be one of the offered slot starts, and a new caller needs a phone number. */
+  booking?: boolean;
 };
 export type CreateLeadResult = { jobId: string; jobNumber: number; customerId: string; route: RouteResult; reusedCustomer: boolean };
 
@@ -124,23 +128,36 @@ async function findOrCreateCustomerAndProperty(
 /** A CSR (or admin) takes a call: reuse or create the customer and property, create the job, route it. */
 export async function createLead(store: LeadStore, input: CreateLeadInput, now: () => Date = () => new Date()): Promise<CreateLeadResult> {
   const market = validateMarket(input.market);
-  if (input.jobType !== "retail" && input.jobType !== "insurance") throw new LeadError("job_type_invalid");
-  const jobType = input.jobType as LeadJobType;
+  if (input.jobType !== "retail" && input.jobType !== "insurance" && input.jobType !== "unsure") throw new LeadError("job_type_invalid");
+  const choice = input.jobType as LeadJobTypeChoice;
+  const jobType: LeadJobType = choice === "unsure" ? "retail" : choice;
+  const jobTypeUnconfirmed = choice === "unsure";
   const divisions = validateDivisions(input.divisions);
   if (!(LEAD_SOURCES as readonly string[]).includes(input.source)) throw new LeadError("source_invalid");
   const source = input.source as LeadSource;
   const appointmentAt = validateAppointment(input.appointmentAt, now());
+  if (appointmentAt && input.booking && !isValidSlotStart(appointmentAt)) throw new LeadError("slot_invalid", "Pick one of the open times");
   const override = input.overrideEstimatorId || null;
   if (override && !(await store.isActiveEstimator(override))) throw new LeadError("estimator_invalid");
+  if (input.booking && !("existingId" in input.customer) && !clean(input.customer.phone, 30)) throw new LeadError("phone_required", "Enter the caller's phone number");
   const pmRows = await store.getPmRows();
 
   return store.transaction(async (tx) => {
     const { customer, property, reused } = await findOrCreateCustomerAndProperty(tx, input, market);
     const route = routeLead({ lastEstimatorId: customer.lastEstimatorId, divisions, market, pmRows, overrideEstimatorId: override });
+    // Booking a specific estimator beats routing, but the division's PM is still on the job.
+    const productionManagerId = route.via === "override" ? (pickPm(pmRows, divisions[0], market) ?? null) : route.productionManagerId;
+    // Double-booking guard, inside the same transaction as the insert (the store locks that estimator's calendar).
+    if (appointmentAt && route.estimatorId) {
+      const near = await tx.estimatorAppointments(route.estimatorId, new Date(appointmentAt.getTime() - SLOT_MINUTES * 60_000), new Date(appointmentAt.getTime() + SLOT_MINUTES * 60_000));
+      if (!isSlotFree(near.map((at) => ({ estimatorId: route.estimatorId as string, at })), route.estimatorId, appointmentAt)) {
+        throw new LeadError("slot_taken", "That estimator was just booked for that time. Pick another slot.");
+      }
+    }
     const stage: Stage = appointmentAt ? "appointment_set" : "new_lead";
     const job = await tx.createJob({
-      propertyId: property.id, jobType, divisions, stage, source, needsReview: false, appointmentAt,
-      estimatorId: route.estimatorId, productionManagerId: route.productionManagerId, createdBy: input.actorId,
+      propertyId: property.id, jobType, divisions, stage, source, needsReview: false, jobTypeUnconfirmed, appointmentAt,
+      estimatorId: route.estimatorId, productionManagerId, createdBy: input.actorId,
     });
     await tx.addHistory(job.id, null, stage, input.actorId);
     if (route.estimatorId) await tx.setLastEstimator(customer.id, route.estimatorId);

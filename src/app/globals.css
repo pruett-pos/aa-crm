@@ -319,3 +319,9 @@ table.lines th.num { text-align: right; }
 @keyframes roofus-wag { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(3deg); } 75% { transform: rotate(-3deg); } }
 .voice-row { display: flex; gap: 0.75rem; align-items: center; }
 .voice-row input { width: 28px; height: 28px; }
+
+/* ---- Settings index ---- */
+.settings-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+.settings-card { display: flex; flex-direction: column; gap: 0.25rem; min-height: 96px; padding: 1rem; background: #fff; border: 1px solid #d9d2c3; border-left: 6px solid #D4A24C; border-radius: 8px; text-decoration: none; color: #1A1A1A; }
+.settings-card:hover, .settings-card:focus-visible { border-left-color: #1F3A5F; }
+.settings-card strong { color: #1F3A5F; }

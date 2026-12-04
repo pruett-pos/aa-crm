@@ -194,3 +194,37 @@ test("real database: closing is recorded once per day, per user, and the voice s
     await admin.end();
   }
 });
+
+// ---- voice choice ----
+import { pickVoice, speechLang } from "../src/lib/roofus/voice.ts";
+
+const V = (name: string, lang: string) => ({ name, lang });
+
+test("voice: en-AU is preferred over en-US", () => {
+  const r = pickVoice([V("Samantha", "en-US"), V("Karen", "en-AU")], "en");
+  assert.equal(r.lang, "en-AU");
+  assert.equal(r.voice?.name, "Karen");
+});
+
+test("voice: a male-sounding en-AU voice is preferred, Android-style en_AU tags work", () => {
+  const r = pickVoice([V("Karen", "en-AU"), V("Google English (Australia) Male", "en_AU"), V("Lee", "en-AU")], "en");
+  assert.equal(r.voice?.name, "Google English (Australia) Male");
+  assert.equal(pickVoice([V("Karen", "en-AU"), V("Lee", "en-AU")], "en").voice?.name, "Lee");
+  assert.equal(pickVoice([V("Karen", "en-AU"), V("Catherine", "en-AU")], "en").voice?.name, "Karen");
+});
+
+test("voice: with no en-AU voice it falls back to en-US, then to the default voice", () => {
+  const us = pickVoice([V("Alex", "en-GB"), V("Samantha", "en-US")], "en");
+  assert.deepEqual([us.lang, us.voice?.name], ["en-US", "Samantha"]);
+  const none = pickVoice([], "en");
+  assert.deepEqual([none.lang, none.voice], ["en-US", null]);
+});
+
+test("voice: Russian stays ru-RU and never uses an Australian voice", () => {
+  const r = pickVoice([V("Karen", "en-AU"), V("Milena", "ru-RU")], "ru");
+  assert.deepEqual([r.lang, r.voice?.name], ["ru-RU", "Milena"]);
+  assert.equal(pickVoice([V("Karen", "en-AU")], "ru").voice, null);
+  assert.equal(speechLang("ru"), "ru-RU");
+  assert.equal(speechLang("en"), "en-AU");
+  assert.equal(speechLang(undefined), "en-AU");
+});

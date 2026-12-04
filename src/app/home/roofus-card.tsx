@@ -1,30 +1,39 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { pickVoice } from "@/lib/roofus/voice.ts";
 
 type Props = {
-  title: string; dateLabel: string; quote: string; byline: string; speech: string; voice: boolean;
+  lang?: string; title: string; dateLabel: string; quote: string; byline: string; speech: string; voice: boolean;
   t: { imageAlt: string; play: string; stop: string; close: string; cardLabel: string };
 };
 
 /** Daily welcome from Roofus. Closing it tells the server, which remembers it for the rest of the company-time day. */
-export function RoofusCard({ title, dateLabel, quote, byline, speech, voice, t }: Props) {
+export function RoofusCard({ lang, title, dateLabel, quote, byline, speech, voice, t }: Props) {
   const [open, setOpen] = useState(true);
   const [speaking, setSpeaking] = useState(false);
   const [canSpeak, setCanSpeak] = useState(false);
   const spoke = useRef(false);
 
+  /** Voices load late in some browsers: use them if there, else wait briefly for "voiceschanged", else speak in the default voice. */
   function speak() {
     const synth = window.speechSynthesis;
     synth.cancel();
-    const u = new SpeechSynthesisUtterance(speech);
-    u.lang = "en-US";
-    const v = synth.getVoices().find((x) => x.lang === "en-US" || x.lang.startsWith("en-US"));
-    if (v) u.voice = v;
-    u.onstart = () => setSpeaking(true);
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false); // a browser that blocks auto-play lands here; Play stays available
-    synth.speak(u);
+    const say = () => {
+      const { lang: l, voice: v } = pickVoice(synth.getVoices(), lang);
+      const u = new SpeechSynthesisUtterance(speech);
+      u.lang = l;
+      if (v) u.voice = v;
+      u.onstart = () => setSpeaking(true);
+      u.onend = () => setSpeaking(false);
+      u.onerror = () => setSpeaking(false); // a browser that blocks auto-play lands here; Play stays available
+      synth.speak(u);
+    };
+    if (synth.getVoices().length > 0) return say();
+    let done = false;
+    const go = () => { if (done) return; done = true; synth.removeEventListener("voiceschanged", go); window.clearTimeout(timer); say(); };
+    const timer = window.setTimeout(go, 1500);
+    synth.addEventListener("voiceschanged", go);
   }
   function stop() {
     window.speechSynthesis.cancel();

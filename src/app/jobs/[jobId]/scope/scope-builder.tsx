@@ -8,6 +8,7 @@ import { computeScope } from "@/lib/scopes/service.ts";
 import type { ScopeView } from "@/lib/scopes/service.ts";
 import type { CatalogItem } from "@/lib/scopes/load.ts";
 import { TIERS, type LineKind, type ScopeItemInput, type Tier } from "@/lib/scopes/types.ts";
+import { Stepper } from "./stepper.tsx";
 import { DIVISIONS } from "@/lib/leads/types.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS, commissionRateBps, type Division } from "@/lib/rules.ts";
 
@@ -54,8 +55,10 @@ export function ScopeBuilder(props: {
   /** The package chosen for each trade (null if none yet). */
   chosen: Record<string, Tier | null>;
   locked: boolean;
+  /** Squares (with the default waste) from the saved roof measurement; pre-fills new roofing material lines. */
+  defaultSquares: number | null;
 }) {
-  const { jobId, canEdit, role, products, commissionOwnTruck, divisions, chosen, locked } = props;
+  const { jobId, canEdit, role, products, commissionOwnTruck, divisions, chosen, locked, defaultSquares } = props;
   const router = useRouter();
   const showMargin = can(role, "seeScopeMargin");
 
@@ -84,7 +87,10 @@ export function ScopeBuilder(props: {
   const setLine = (i: number, patch: Partial<Line>) =>
     update({ lines: draft.lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) });
   const addLine = (kind: LineKind) =>
-    update({ lines: [...draft.lines, { kind, productId: "", description: "", quantity: "1", unitCost: "", color: "", unit: "" }] });
+    update({ lines: [...draft.lines, {
+      kind, productId: "", description: "", unitCost: "", color: "", unit: "",
+      quantity: kind === "material" && division === "roofing" && defaultSquares !== null && !draft.lines.some((l) => l.kind === "material") ? String(defaultSquares) : "1",
+    }] });
 
   // Live preview uses the same pricing code as the server. The server recomputes on save.
   const preview = useMemo(() => {
@@ -142,7 +148,7 @@ export function ScopeBuilder(props: {
   const addable = DIVISIONS.filter((d) => !divisions.includes(d));
 
   return (
-    <div>
+    <div className="field-work">
       {divisions.length > 1 && <p className="muted small-text">{en.scope.tradesHelp}</p>}
 
       {/* One tab per trade on the job. */}
@@ -223,7 +229,7 @@ export function ScopeBuilder(props: {
                       )}
                     </td>
                     <td>
-                      <input aria-label={en.scope.quantity} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
+                      <Stepper label={en.scope.quantity} value={l.quantity} step={l.unit === "sq" || l.kind === "material" ? 0.5 : 1} onChange={(v) => setLine(i, { quantity: v })} />
                       {l.kind !== "material" && (
                         <input aria-label={en.scope.unitLabel} placeholder="ea" maxLength={8} size={4} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} />
                       )}

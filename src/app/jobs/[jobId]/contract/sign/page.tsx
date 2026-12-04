@@ -22,13 +22,13 @@ export default async function SignPage({ params }: { params: Promise<{ jobId: st
   if (!info || !doc || doc.status !== "draft") redirect(`/jobs/${jobId}/scope`);
 
   return (
-    <>
+    <div className="field-work">
       <p><Link href={`/jobs/${jobId}/scope`}>{en.contract.backToScope}</Link></p>
       <h1>{en.contract.signingTitle(info.jobNumber)}</h1>
       <SigningForm
         jobId={jobId} documentId={doc.id}
         customerName={info.customerName} customerEmail={info.customerEmail ?? ""} depositRequiredCents={info.depositRequiredCents}
       />
-    </>
+    </div>
   );
 }

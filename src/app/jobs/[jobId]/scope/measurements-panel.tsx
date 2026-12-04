@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { en } from "@/i18n/en.ts";
+import { dominantPitch } from "@/lib/measurements/defaults.ts";
 import type { HoverCandidate, MeasurementRow, MeasurementView } from "@/lib/measurements/logic.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Chicago", year: "numeric", month: "short", day: "numeric" });
@@ -35,7 +36,7 @@ export function MeasurementsPanel({ jobId }: { jobId: string }) {
   if (!view) return <section className="report"><h2>{en.measurements.title}</h2></section>;
 
   return (
-    <section className="report">
+    <section className="report field-work">
       <h2>{en.measurements.title}</h2>
       {msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>}
       {view.current ? <Values row={view.current} /> : <p className="muted">{en.measurements.none}</p>}
@@ -44,7 +45,7 @@ export function MeasurementsPanel({ jobId }: { jobId: string }) {
       {view.canEdit && (
         <>
           <HoverSearch post={post} busy={busy} done={async (t) => { setMsg({ ok: true, text: t }); await load(); }} />
-          <ManualForm post={post} busy={busy} done={async (t) => { setMsg({ ok: true, text: t }); await load(); }} />
+          <ManualForm current={view.current} post={post} busy={busy} done={async (t) => { setMsg({ ok: true, text: t }); await load(); }} />
         </>
       )}
       {view.history.length > 0 && (
@@ -120,10 +121,12 @@ function HoverSearch({ post, busy, done }: { post: Post; busy: boolean; done: (t
   );
 }
 
-function ManualForm({ post, busy, done }: { post: Post; busy: boolean; done: (t: string) => Promise<void> }) {
+function ManualForm({ current, post, busy, done }: { current: MeasurementRow | null; post: Post; busy: boolean; done: (t: string) => Promise<void> }) {
   const m = en.measurements;
   const [v, setV] = useState({ roofAreaSqft: "", facets: "", ridgesHipsFt: "", valleysFt: "", rakesFt: "", eavesFt: "", flashingFt: "", stepFlashingFt: "", sidingAreaSqft: "", note: "" });
-  const [pitches, setPitches] = useState<PitchInput[]>([]);
+  // A re-measure usually keeps the roof's main pitch, so start from the one covering the most area. Still editable.
+  const mainPitch = current ? dominantPitch(current.pitches) : null;
+  const [pitches, setPitches] = useState<PitchInput[]>(mainPitch ? [{ pitch: mainPitch, area: "" }] : []);
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV((x) => ({ ...x, [k]: e.target.value }));
   const num = (s: string) => (s.trim() === "" ? 0 : s.trim());
 
@@ -132,7 +135,7 @@ function ManualForm({ post, busy, done }: { post: Post; busy: boolean; done: (t:
       action: "manual", note: v.note.trim() === "" ? null : v.note,
       values: {
         roofAreaSqft: v.roofAreaSqft.trim(), facets: v.facets.trim() === "" ? null : v.facets.trim(),
-        pitches: pitches.filter((p) => p.pitch.trim() !== "").map((p) => ({ pitch: p.pitch.trim(), areaSqft: p.area.trim(), percent: null })),
+        pitches: pitches.filter((p) => p.pitch.trim() !== "").map((p) => ({ pitch: p.pitch.trim(), areaSqft: p.area.trim() || (pitches.length === 1 ? v.roofAreaSqft.trim() : ""), percent: null })),
         ridgesHipsFt: num(v.ridgesHipsFt), valleysFt: num(v.valleysFt), rakesFt: num(v.rakesFt), eavesFt: num(v.eavesFt),
         flashingFt: num(v.flashingFt), stepFlashingFt: num(v.stepFlashingFt), sidingAreaSqft: v.sidingAreaSqft.trim() === "" ? null : v.sidingAreaSqft.trim(),
       },

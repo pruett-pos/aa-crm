@@ -112,6 +112,8 @@ export const en = {
     colorsNeeded: (n: number) => `Colors needed (${n})`,
   },
   scope: {
+    decrease: (label: string) => `Decrease ${label.toLowerCase()}`,
+    increase: (label: string) => `Increase ${label.toLowerCase()}`,
     title: (jobNumber: number) => `Scope of work, job ${jobNumber}`,
     tiers: { good: "Good", better: "Better", best: "Best" },
     scopeTitle: "Package name",

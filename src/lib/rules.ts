@@ -39,6 +39,7 @@ export function commissionEarnedCents(
 
 // ---------- Scope of work pricing ----------
 export const SCOPE_DEFAULT_TARGET_MARGIN_BPS = 4000; // 40%
+export const DEFAULT_WASTE_PCT = 10;                 // roofing waste allowance pre-filled on new material lines
 export const SCOPE_MAX_TARGET_MARGIN_BPS = 9500;     // 95%: keeps price finite and sane
 
 /** Customer price for a cost at a target gross margin: cost / (1 - target). */

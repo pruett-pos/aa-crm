@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { en } from "@/i18n/en.ts";
 import type { HomeView } from "@/lib/home/service.ts";
 import { AppointmentList } from "./appointments.tsx";
@@ -37,6 +38,7 @@ export function EstimatorDay({ view }: { view: Extract<HomeView, { kind: "estima
           <div><dt>{t.goal}</dt><dd>{view.goalCents === null ? en.users.goalNotSet : money(view.goalCents)}</dd></div>
           <div><dt>{t.commissionPending}</dt><dd>{money(view.commissionPendingCents)}</dd></div>
         </dl>
+        <p><Link className="button" href="/commissions">{en.commission.navStatement}</Link></p>
         {view.goal ? (
           <>
             <div className="goal-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t.goal}>

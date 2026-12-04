@@ -1,44 +1,13 @@
-"use client";
-
-import { useState, type FormEvent } from "react";
 import { en } from "@/i18n/en.ts";
+import { LoginForm } from "./login-form.tsx";
 
-export default function LoginPage() {
-  const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "limited">("idle");
+// Sign-in. Google is offered only when its keys are set; the emailed link always works.
+export const dynamic = "force-dynamic";
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setState("sending");
-    const res = await fetch("/api/auth/request-link", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    setState(res.status === 429 ? "limited" : "sent");
-  }
+const ERRORS: Record<string, string> = { google_failed: en.login.googleFailed, google_denied: en.login.googleDenied, google_unavailable: en.login.googleUnavailable };
 
-  if (state === "sent") {
-    return (
-      <>
-        <h1>{en.login.sentTitle}</h1>
-        <p>{en.login.sentBody}</p>
-      </>
-    );
-  }
-
-  return (
-    <form onSubmit={submit}>
-      <h1>{en.login.title}</h1>
-      <label htmlFor="email">{en.login.emailLabel}</label>
-      <input
-        id="email" type="email" autoComplete="email" required
-        value={email} onChange={(e) => setEmail(e.target.value)}
-      />
-      <button type="submit" disabled={state === "sending"}>
-        {state === "sending" ? en.login.sending : en.login.submit}
-      </button>
-      {state === "limited" && <p className="error">{en.login.tooManyRequests}</p>}
-    </form>
-  );
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const { error } = await searchParams;
+  const googleEnabled = Boolean(process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() && process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim());
+  return <LoginForm googleEnabled={googleEnabled} error={error ? ERRORS[error] ?? null : null} />;
 }

@@ -112,7 +112,8 @@ Railway's backups live inside Railway. For a copy somewhere else, run the `pg_du
 | `DATABASE_URL` | everything | Reference the Postgres service's private address (`*.railway.internal`). |
 | `APP_URL` | links in emails, redirects | The public address. Change with the domain. |
 | `SESSION_SECRET` | sessions | Long random value. |
-| `RESEND_API_KEY`, `EMAIL_FROM` | sign-in links, contracts, invoices, alerts | `EMAIL_FROM` must be on a domain verified in Resend, or only the Resend owner receives mail. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Sign in with Google | Both needed or the button is hidden and the emailed link is the only way in. The redirect URI `{APP_URL}/api/auth/google/callback` is registered in Google as `https://crm.aaqualityroofing.com/api/auth/google/callback`, so `APP_URL` must be that address or Google answers `redirect_uri_mismatch`. The Google app is "Internal". |
+| `RESEND_API_KEY`, `EMAIL_FROM` | sign-in links, invites, contracts, invoices, alerts | `EMAIL_FROM` must be on a domain verified in Resend, or only the Resend owner receives mail. |
 | `ALERT_EMAILS` | failure alerts | Comma-separated. Set on the web service and on **each cron service**. |
 | `FIRST_ADMIN_EMAIL`, `FIRST_ADMIN_NAME` | empty database or lockout only | See 2.3. |
 | `MIGRATE_AUTO_BASELINE` | one deploy only | See 2.2 option A. |
@@ -154,7 +155,7 @@ Other things to watch (set these up once):
 ## 6. Security notes
 
 - **Headers:** `next.config.ts` sets X-Frame-Options (SAMEORIGIN: the signing screen shows the contract PDF in a same-origin frame), X-Content-Type-Options, Referrer-Policy, Permissions-Policy, HSTS and COOP on every response. The Content-Security-Policy is set per request in `src/proxy.ts` because it carries a fresh nonce: only this site's scripts and Next's own nonce-carrying inline scripts run. Pages are therefore rendered per request (`force-dynamic` in the root layout). Styles allow inline (React `style=""`), and images allow any `https:` source because CompanyCam thumbnails come from hosts CompanyCam does not publish. If a browser console ever shows a CSP violation after a change, fix the cause rather than loosening the policy.
-- **Who can call what:** `src/proxy.ts` only checks that a session cookie is present (cheap first gate). Every API route calls `requireRole(...)` and every page calls `getCurrentUser()`, and both look the session up in the database (hash, expiry, user still active). `tests/route-guards.test.ts` fails the build if an API route has no role check, and lists the five public routes, each with its own gate (`auth/request-link`, `auth/verify`, `auth/logout`, `leads/website`, `health`).
+- **Who can call what:** `src/proxy.ts` only checks that a session cookie is present (cheap first gate). Every API route calls `requireRole(...)` and every page calls `getCurrentUser()`, and both look the session up in the database (hash, expiry, user still active). `tests/route-guards.test.ts` fails the build if an API route has no role check, and lists the public routes, each with its own gate (`auth/request-link`, `auth/verify`, `auth/logout`, `auth/google/start`, `auth/google/callback`, `leads/website`, `photo-handoff`, `health`). Google sign-in checks the state cookie, PKCE and the ID token (signature, issuer, audience, expiry, nonce, verified email) and then only signs in an existing active user; unknown and deactivated people get the same refusal. Every sign-in is in the audit log (`auth.login_google`, `auth.login_link`, `auth.google_refused`).
 - **Sign-in throttling:** 5 requests per email and 20 per IP per 15 minutes, counted in Postgres (hashed keys), so deploys do not reset it. It fails open (and logs) if the table is unavailable so a limiter fault cannot lock everyone out.
 - **Users:** turning someone off or changing their role ends their sessions at once. Everything is in Settings, Audit log.
 
@@ -164,6 +165,7 @@ Other things to watch (set these up once):
 |---|---|
 | Site down / deploy failed | Railway deploy log. `migrate.failed` means a migration rolled back. |
 | "Features missing" after an old database | WARNING about baseline in the start log: run section 2.2. |
+| Google sign-in fails | The login page shows "did not finish": check `GOOGLE_OAUTH_CLIENT_ID/SECRET` and that `APP_URL` is `https://crm.aaqualityroofing.com` (the registered redirect URI). "Cannot sign in here": the person is not an active user in Settings > Users (see `auth.google_refused` in the audit log). The email link still works. |
 | Nobody can sign in | `FIRST_ADMIN_EMAIL` recovery (2.3); check Resend (`EMAIL_FROM` domain verified). |
 | Photos not appearing on new jobs | `cron-companycam` last run; an alert email about the token. |
 | Prices stale | `cron-pruett` last run and its alert email; Settings, Product catalog shows the last sync (warnings such as held price moves or a short feed show there). `npm run pruett:sync -- --dry-run` previews. |

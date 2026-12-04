@@ -16,6 +16,11 @@ export const en = {
     invalidLink: "That sign-in link is invalid or has expired. Request a new one.",
     tooManyRequests: "Too many attempts. Wait a few minutes and try again.",
     backToLogin: "Back to sign in",
+    google: "Sign in with Google",
+    orEmail: "Or get a sign-in link by email:",
+    googleFailed: "Google sign-in did not finish. Try again, or use the email link.",
+    googleDenied: "That Google account cannot sign in here. Ask an admin to add you, or use the email link.",
+    googleUnavailable: "Google sign-in is not set up yet. Use the email link.",
   },
   openLinks: {
     hover: "Open in Hover",

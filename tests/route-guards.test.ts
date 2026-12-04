@@ -22,6 +22,8 @@ const PUBLIC: Record<string, RegExp> = {
   "app/api/auth/request-link/route.ts": /allowPersistent/,       // sign-in request: rate limited, same answer for every email
   "app/api/auth/verify/route.ts": /redeemLoginToken/,            // one-time token
   "app/api/auth/logout/route.ts": /destroySession/,              // ends the caller's own session
+  "app/api/auth/google/start/route.ts": /googleAuthorizeUrl/,     // starts the Google trip: rate limited, sets the state cookie, creates nothing
+  "app/api/auth/google/callback/route.ts": /completeGoogleSignIn/, // state cookie + verified ID token + an existing active user
   "app/api/leads/website/route.ts": /WEBSITE_FORM_SECRET|websiteFormSecret|x-website-form-secret/i, // shared secret header
   "app/api/photo-handoff/[token]/route.ts": /takeHandoff/,        // one-time unguessable token, 5 minutes; CompanyCam downloads the photo here
   "app/api/health/route.ts": /checkHealth/,                      // returns only ok / down

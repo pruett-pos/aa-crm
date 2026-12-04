@@ -299,3 +299,5 @@ a.secondary-link { background: transparent; color: var(--navy); border: 1px soli
 .punch-crew .punch-check input { width: 32px; height: 32px; flex: none; }
 .punch-crew .punch-check.done span { color: #555; text-decoration: line-through; }
 .punch-complete { width: 100%; min-height: 64px; font-size: 1.25rem; margin-top: 1rem; }
+.aerial-image { display: block; width: 100%; max-width: 420px; height: auto; border-radius: 6px; border: 1px solid #d9d4c7; margin-bottom: 0.75rem; }
+table.lines th.num { text-align: right; }

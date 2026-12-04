@@ -16,6 +16,8 @@ import { loadCrewCard } from "@/lib/crew/card.ts";
 import { getProductionStore } from "@/lib/production/index.ts";
 import { ProductionError } from "@/lib/production/logic.ts";
 import { getWorkOrderStore } from "@/lib/workorders/index.ts";
+import { getAerialStore } from "@/lib/aerial/index.ts";
+import { AerialPanel } from "./aerial-panel.tsx";
 import { AdvanceButton } from "./advance-button.tsx";
 import { JobTypeButtons } from "./job-type-buttons.tsx";
 
@@ -48,6 +50,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
   if (!access.canView) notFound(); // told it doesn't exist, as on the other job screens
 
   const mine = job.trades;
+  const aerialJob = await getAerialStore().getJob(jobId);
   const next = nextStep({ stage: job.stage, user: { id: user.id, role: user.role }, facts: job, pmDivisions });
   const fullAddress = `${job.address.street}, ${job.address.city}, ${job.address.state} ${job.address.zip}`;
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress)}`;
@@ -107,6 +110,8 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
           <div><dt>{en.jobOverview.estimator}</dt><dd>{job.estimatorName ?? en.jobOverview.unassigned}</dd></div>
         </dl>
       </div>
+
+      {aerialJob && <AerialPanel job={aerialJob} isAdmin={user.role === "admin"} />}
 
       {access.canSeeMoney && (
         <div className="panel">

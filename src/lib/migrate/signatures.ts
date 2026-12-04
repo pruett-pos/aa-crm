@@ -33,4 +33,5 @@ export const SIGNATURES: Record<string, Signature> = {
   "018_estimator_goal": { columns: ["users.monthly_goal_cents"] },
   "020_job_type_unconfirmed": { columns: ["jobs.job_type_unconfirmed"] },
   "021_queues_and_punch_complete": { tables: ["depreciation_followups"], columns: ["jobs.punchlist_completed_at", "jobs.punchlist_completed_by"], indexes: ["depreciation_followups_job_idx"] },
+  "022_aerial_estimates": { tables: ["property_aerial_estimates", "aerial_settings"] },
 };

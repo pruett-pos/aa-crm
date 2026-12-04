@@ -1,5 +1,6 @@
 // Puts a role's home screen together: runs the (role-scoped) queries, picks what to show with the pure selectors in
 // selection.ts, and adds each listed job's Next step from nextStep().
+import type { AerialSummary } from "../aerial/logic.ts";
 import type { AuthUser } from "../auth/store.ts";
 import type { Division } from "../rules.ts";
 import { localDate } from "../commission/periods.ts";
@@ -16,9 +17,11 @@ export type HomeDeps = {
   overview: JobOverviewStore;
   /** Unpaid commission total for an estimator through a company-time date. */
   commissionUnpaidCents: (estimatorId: string, throughDate: string) => Promise<number>;
+  /** The aerial roof estimate summary for each of these jobs that has one (estimator "My day" only). Optional: without it no line is shown. */
+  aerialSummaries?: (jobIds: string[]) => Promise<Map<string, AerialSummary>>;
 };
 
-export type Appointment = ReturnType<typeof todaysAppointments>[number];
+export type Appointment = ReturnType<typeof todaysAppointments>[number] & { aerial?: AerialSummary };
 export type HomeView =
   | { kind: "attention"; groups: AttentionGroup[] }
   | {
@@ -76,8 +79,10 @@ export async function loadHome(deps: HomeDeps, user: Pick<AuthUser, "id" | "role
       const { jobs, total } = openJobsFor(open);
       const facts = await overview.getOverviews(jobs.map((j) => j.jobId));
       const soldCents = soldThisMonth(won, now);
+      const todays = todaysAppointments(appointments, now);
+      const aerial = deps.aerialSummaries ? await deps.aerialSummaries(todays.map((a) => a.jobId)).catch(() => new Map<string, AerialSummary>()) : new Map<string, AerialSummary>();
       return {
-        kind: "estimator", appointments: todaysAppointments(appointments, now),
+        kind: "estimator", appointments: todays.map((a) => (aerial.has(a.jobId) ? { ...a, aerial: aerial.get(a.jobId) } : a)),
         openJobs: jobs.map((job) => {
           const f = facts.get(job.jobId);
           return { job, step: f ? nextStep({ stage: f.stage, user: actor, facts: f }) : null };

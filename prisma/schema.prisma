@@ -157,6 +157,8 @@ model Job {
   onlineQuote         Boolean    @default(false) @map("online_quote")
   needsReview         Boolean    @default(false) @map("needs_review")
   jobTypeUnconfirmed  Boolean    @default(false) @map("job_type_unconfirmed")
+  punchlistCompletedAt DateTime? @map("punchlist_completed_at") @db.Timestamptz()
+  punchlistCompletedBy String?   @map("punchlist_completed_by") @db.Uuid
   createdBy           String?    @map("created_by") @db.Uuid
   appointmentAt       DateTime?  @map("appointment_at") @db.Timestamptz()
   installDate         DateTime?  @map("install_date") @db.Date
@@ -481,6 +483,17 @@ model CommissionEntry {
   @@map("commission_payouts")
 }
 // Read-only slice of insurance_claims for the depreciation report (claim tracking itself comes in its own slice).
+model DepreciationFollowup {
+  id        String   @id @default(uuid()) @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  note      String
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@index([jobId, createdAt(sort: Desc)])
+  @@map("depreciation_followups")
+}
+
 model InsuranceClaim {
   jobId                  String    @id @map("job_id") @db.Uuid
   carrier                String?

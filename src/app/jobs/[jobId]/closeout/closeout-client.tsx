@@ -62,6 +62,7 @@ function Punchlist({ view, send, busy, done, jobId }: { view: CloseoutView; send
         <h2>{en.closeout.punchlistTitle}</h2>
         {view.progress.total > 0 && <span className="small-text muted">{en.closeout.progress(view.progress.done, view.progress.total)}</span>}
       </div>
+      {view.completed && <p className="ok">{en.closeout.crewCompleted(view.completed.by, day(view.completed.at))}</p>}
       {view.items.length === 0 && (
         view.canStart ? (
           <p>

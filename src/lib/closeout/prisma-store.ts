@@ -8,7 +8,7 @@ import type {
 const UUID = /^[0-9a-f-]{36}$/i;
 const dateStr = (d: Date) => d.toISOString().slice(0, 10);
 
-type Client = Pick<PrismaClient, "job" | "document" | "productionTrade" | "punchlistItem" | "invoice" | "payment" | "scope" | "jobStageHistory">;
+type Client = Pick<PrismaClient, "job" | "document" | "productionTrade" | "punchlistItem" | "invoice" | "payment" | "scope" | "jobStageHistory" | "user">;
 
 // Everything except the PDF bytes, so listing invoices never loads documents.
 const INVOICE_SELECT = {
@@ -40,11 +40,13 @@ async function loadJob(c: Client, jobId: string): Promise<CloseoutJob | null> {
   if (!j) return null;
   const signed = await c.document.count({ where: { jobId, kind: "contract", status: "signed" } });
   const cust = j.property.customer;
+  const by = j.punchlistCompletedBy ? await c.user.findUnique({ where: { id: j.punchlistCompletedBy }, select: { fullName: true } }) : null;
   return {
     id: j.id, jobNumber: j.jobNumber, jobType: j.jobType, stage: j.stage as JobStageOrClosed, estimatorId: j.estimatorId,
     divisions: j.divisions as Division[], customerName: `${cust.firstName} ${cust.lastName}`.trim(), customerEmail: cust.email?.trim() || null,
     propertyAddress: `${j.property.street}, ${j.property.city}, ${j.property.state} ${j.property.zip}`,
     contractCents: j.contractCents === null ? null : Number(j.contractCents), contractSigned: signed > 0,
+    punchlistCompletedAt: j.punchlistCompletedAt, punchlistCompletedByName: by?.fullName ?? null,
   };
 }
 
@@ -121,6 +123,12 @@ export function createPrismaCloseoutStore(db: PrismaClient): CloseoutStore {
             };
             const res = await tx.punchlistItem.updateMany({ where: { id, jobId }, data });
             return res.count === 1;
+          },
+          async markPunchlistComplete(actorId, at) {
+            await tx.job.update({ where: { id: jobId }, data: { punchlistCompletedAt: at, punchlistCompletedBy: actorId } });
+          },
+          async clearPunchlistComplete() {
+            await tx.job.update({ where: { id: jobId }, data: { punchlistCompletedAt: null, punchlistCompletedBy: null } });
           },
           async deleteItem(id) {
             const res = await tx.punchlistItem.deleteMany({ where: { id, jobId } });

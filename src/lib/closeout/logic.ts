@@ -37,6 +37,10 @@ export type InvoiceView = {
   emailError: string | null; voidReason: string | null;
 };
 export type CloseoutView = {
+  /** The crew's Complete sign-off, once given. */
+  completed: { by: string; at: string } | null;
+  /** True when this person may press Complete now: the punchlist exists, every item is done and the job is still in closeout. */
+  canComplete: boolean;
   job: { id: string; jobNumber: number; stage: string; propertyAddress: string; customerName: string | null };
   items: ItemView[];
   progress: { done: number; total: number };
@@ -90,10 +94,13 @@ export async function closeoutView(store: CloseoutStore, actor: Actor, jobId: st
   }
 
   const addable = { wholeJob: r.canManage(null), divisions: job.divisions.filter((d) => r.canManage(d)) };
+  const allDone = allItems.length > 0 && allItems.every((i) => i.done);
   return {
+    completed: job.punchlistCompletedAt ? { by: job.punchlistCompletedByName ?? "", at: job.punchlistCompletedAt.toISOString() } : null,
+    canComplete: editable && allDone && !job.punchlistCompletedAt && r.canTick(null),
     job: {
       id: job.id, jobNumber: job.jobNumber, stage: job.stage, propertyAddress: job.propertyAddress,
-      customerName: actor.role === "crew_leader" ? null : job.customerName,       // crew screens never show the customer's name
+      customerName: job.customerName,       // crew leaders see the name (decided 2026-12); no phone, email or prices reach this view
     },
     items,
     progress: { done: allItems.filter((i) => i.done).length, total: allItems.length },
@@ -145,6 +152,29 @@ export async function setItemDone(store: CloseoutStore, actor: Actor, jobId: str
     if (job.stage !== "closeout_punchlist") throw new CloseoutError("items_locked");
     if (item.done === done) return;
     await tx.updateItem(itemId, { done }, actor.id, now());
+    if (!done) await tx.clearPunchlistComplete();      // an item was re-opened, so the sign-off no longer holds
+  });
+}
+
+/**
+ * The crew's sign-off: every item on the list is done. Records who and when. Safe to press twice. Un-ticking an item (or adding one)
+ * clears it. Invoicing still gates on invoiceGate (all items done); this is the recorded hand-off to the office.
+ */
+export async function completePunchlist(store: CloseoutStore, actor: Actor, jobId: string, now: () => Date = () => new Date()): Promise<{ already: boolean }> {
+  const pm = await store.pmDivisions(actor.id);
+  return store.transaction(jobId, async (tx) => {
+    const job = await tx.getJob();
+    if (!job) throw new CloseoutError("not_found");
+    const r = punchRights(actor, job, await tx.listTrades(), pm);
+    if (!r.canView) throw new CloseoutError("forbidden");
+    if (!r.canTick(null)) throw new CloseoutError("forbidden");
+    if (job.stage !== "closeout_punchlist") throw new CloseoutError(job.stage === "invoiced" || job.stage === "paid_in_full" ? "items_locked" : "wrong_stage");
+    const items = await tx.listItems();
+    if (items.length === 0) throw new CloseoutError("no_punchlist");
+    if (items.some((i) => !i.done)) throw new CloseoutError("punchlist_open");
+    if (job.punchlistCompletedAt) return { already: true };
+    await tx.markPunchlistComplete(actor.id, now());
+    return { already: false };
   });
 }
 
@@ -164,6 +194,7 @@ export async function addItem(
     if (job.stage !== "closeout_punchlist") throw new CloseoutError(job.stage === "invoiced" || job.stage === "paid_in_full" ? "items_locked" : "wrong_stage");
     if ((await tx.listItems()).length >= MAX_ITEMS) throw new CloseoutError("too_many_items");
     await tx.insertItems([{ division: input.division, labelEn, labelRu }], actor.id);
+    await tx.clearPunchlistComplete();      // a new item is not done, so an earlier sign-off no longer holds
   });
 }
 

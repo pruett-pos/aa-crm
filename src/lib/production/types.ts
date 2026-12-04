@@ -76,6 +76,8 @@ export interface ProductionStore {
   pmDivisions(userId: string): Promise<Division[]>;
   listCrewLeaders(): Promise<{ id: string; fullName: string }[]>;
   isActiveCrewLeader(userId: string): Promise<boolean>;
+  /** The job's estimator, for the crew card ("who do I call"). Null when no estimator is assigned. */
+  estimatorContact(jobId: string): Promise<{ name: string; phone: string | null } | null>;
   getChosenScopes(jobId: string): Promise<StoredScope[]>;
   listProducts(): Promise<ProductEntry[]>;
   listSchedule(range: { from: string; to: string }): Promise<ScheduleItem[]>;

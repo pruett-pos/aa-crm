@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
 import {
-  CloseoutError, addItem, closeoutView, editItem, invoicePdfFor, issueInvoice, removeItem, sendInvoice, setItemDone, startPunchlist, voidInvoice,
+  CloseoutError, addItem, closeoutView, completePunchlist, editItem, invoicePdfFor, issueInvoice, removeItem, sendInvoice, setItemDone, startPunchlist, voidInvoice,
   type SendInvoiceEmail,
 } from "../src/lib/closeout/logic.ts";
 import { MemoryCloseoutStore } from "../src/lib/closeout/memory-store.ts";
@@ -117,7 +117,7 @@ test("rights: invoices are issued by admin and accounting; estimator and PM can 
 });
 
 // ---------- view ----------
-test("view: each role sees only what it may; crew screens never carry the customer or prices", async () => {
+test("view: each role sees only what it may; crew screens see the customer name but never prices or contact details", async () => {
   const { s, job } = setup();
   await startPunchlist(s, adm, job.id);
   const total = s.itemsOf(job.id).length;
@@ -134,7 +134,7 @@ test("view: each role sees only what it may; crew screens never carry the custom
   const c = await closeoutView(s, crew1, job.id);
   assert.equal(c.items.length, roofing + whole);
   assert.ok(c.items.every((i) => i.division === null || i.division === "roofing"));
-  assert.equal(c.job.customerName, null);
+  assert.equal(c.job.customerName, "Dana Miller");
   assert.equal(c.invoice, null);
   assert.ok(c.items.every((i) => i.canTick && !i.canEdit));
   assert.ok(!JSON.stringify(c).includes("1000000") && !JSON.stringify(c).includes("dana@example.com"));
@@ -472,3 +472,35 @@ test("AR aging: an invoiced job with a balance appears in the right bucket, aged
 function await0(s: MemoryCloseoutStore, jobId: string): number {
   return s.payments.filter((p) => p.jobId === jobId && !p.voided).reduce((t, p) => t + p.amountCents, 0);
 }
+
+// ---------- crew sign-off ("Complete") ----------
+test("complete: refused while any item is open, allowed once all are done, idempotent", async () => {
+  const { s, job } = setup();
+  await startPunchlist(s, adm, job.id);
+  assert.equal(await code(completePunchlist(s, crew1, job.id, at())), "punchlist_open");
+  await tickAll(s, job.id);
+  assert.deepEqual(await completePunchlist(s, crew1, job.id, at()), { already: false });
+  const v = await closeoutView(s, adm, job.id);
+  assert.ok(v.completed, "recorded");
+  assert.deepEqual(await completePunchlist(s, crew1, job.id, at(60_000)), { already: true });
+});
+
+test("complete: cleared by un-ticking an item or adding one", async () => {
+  const a = await readyToInvoice();
+  await completePunchlist(a.s, adm, a.job.id, at());
+  await setItemDone(a.s, adm, a.job.id, a.s.itemsOf(a.job.id)[0].id, false);
+  assert.equal((await closeoutView(a.s, adm, a.job.id)).completed, null);
+  const b = await readyToInvoice();
+  await completePunchlist(b.s, adm, b.job.id, at());
+  await addItem(b.s, adm, b.job.id, { division: null, labelEn: "Extra walkthrough" });
+  assert.equal((await closeoutView(b.s, adm, b.job.id)).completed, null);
+});
+
+test("complete: rights and states", async () => {
+  const { s, job } = await readyToInvoice();
+  assert.equal(await code(completePunchlist(s, csr, job.id, at())), "forbidden");
+  assert.equal(await code(completePunchlist(s, crew2, job.id, at())), "forbidden");
+  assert.equal(await code(completePunchlist(s, crew1, job.id, at())), "ok");
+  const none = setup();
+  assert.equal(await code(completePunchlist(none.s, adm, none.job.id, at())), "no_punchlist");
+});

@@ -1,10 +1,10 @@
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import type { AuthStore, AuthUser } from "./store.ts";
 
-type DbUser = { id: string; fullName: string; email: string; role: AuthUser["role"]; active: boolean };
+type DbUser = { id: string; fullName: string; email: string; role: AuthUser["role"]; active: boolean; preferredLang?: string };
 
 function toAuthUser(u: DbUser | null): AuthUser | null {
-  return u && { id: u.id, fullName: u.fullName, email: u.email, role: u.role, active: u.active };
+  return u && { id: u.id, fullName: u.fullName, email: u.email, role: u.role, active: u.active, preferredLang: u.preferredLang === "ru" ? "ru" : "en" };
 }
 
 export function createPrismaAuthStore(db: PrismaClient): AuthStore {

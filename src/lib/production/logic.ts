@@ -235,7 +235,7 @@ export async function productionView(store: ProductionStore, actor: Actor, jobId
   return {
     job: {
       id: job.id, jobNumber: job.jobNumber, stage: job.stage, propertyAddress: job.propertyAddress,
-      customerName: actor.role === "crew_leader" ? null : job.customerName,       // crew leaders get the address only
+      customerName: job.customerName,       // crew leaders see the customer's name (decided 2026-12), never their phone or any price
       materialsOrdered: job.materialsOrderedAt ? { at: job.materialsOrderedAt.toISOString(), poReference: job.poReference } : null,
       depositGateMet: depositGateMet(job), contractSigned: job.contractSigned,
     },

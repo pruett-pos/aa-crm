@@ -6,6 +6,8 @@ import { getCloseoutStore } from "@/lib/closeout/index.ts";
 import { CloseoutError, closeoutView } from "@/lib/closeout/logic.ts";
 import { en } from "@/i18n/en.ts";
 import { CloseoutClient } from "./closeout-client.tsx";
+import { CrewPunchlist } from "./crew-punchlist.tsx";
+import { crewStrings } from "@/i18n/crew.ts";
 import { StageBadge } from "@/app/stage-badge.tsx";
 
 // Admin, the job's estimator, a PM with a trade on the job, an assigned crew leader (their items only), and accounting (read-only).
@@ -23,6 +25,18 @@ export default async function CloseoutPage({ params }: { params: Promise<{ jobId
     if (e instanceof CloseoutError && e.code === "not_found") notFound();
     if (e instanceof CloseoutError && e.code === "forbidden") redirect(user.role === "crew_leader" ? "/schedule" : "/jobs");
     throw e;
+  }
+
+  if (user.role === "crew_leader") {
+    const t = crewStrings(user.preferredLang);
+    return (
+      <div className="crew-card field-work">
+        <p className="noprint"><Link href={`/jobs/${view.job.id}`} className="tap">{t.job.back}</Link></p>
+        <h1>{t.punch.pageTitle(view.job.jobNumber)}</h1>
+        <p className="muted">{view.job.propertyAddress}{view.job.customerName && <> · {view.job.customerName}</>}</p>
+        <CrewPunchlist view={view} t={t} lang={user.preferredLang ?? "en"} />
+      </div>
+    );
   }
 
   const back = { href: `/jobs/${view.job.id}`, text: en.jobOverview.backToJob(view.job.jobNumber) };

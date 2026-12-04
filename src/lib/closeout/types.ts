@@ -13,6 +13,9 @@ export type CloseoutJob = {
   propertyAddress: string;
   contractCents: number | null;
   contractSigned: boolean;
+  /** The crew's "Complete" sign-off on the punchlist; cleared when an item is un-ticked or added. */
+  punchlistCompletedAt?: Date | null;
+  punchlistCompletedByName?: string | null;
 };
 
 /** Just what rights checks need about a trade. */
@@ -73,6 +76,8 @@ export interface CloseoutTx {
   insertItems(items: NewPunchItem[], actorId: string): Promise<void>;
   updateItem(id: string, patch: { done?: boolean; labelEn?: string; labelRu?: string | null }, actorId: string, at: Date): Promise<boolean>;
   deleteItem(id: string): Promise<boolean>;
+  markPunchlistComplete(actorId: string, at: Date): Promise<void>;
+  clearPunchlistComplete(): Promise<void>;
   /** Live (not voided) payments added up. */
   collectedCents(): Promise<number>;
   chosenSections(): Promise<InvoiceSection[]>;

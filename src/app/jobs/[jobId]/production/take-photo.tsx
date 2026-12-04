@@ -4,7 +4,12 @@ import { useRef, useState } from "react";
 import { en } from "@/i18n/en.ts";
 
 const MAX_SIDE = 2048;
-const errText = (code?: string) => (en.photos.uploadErrors as Record<string, string>)[code ?? ""] ?? en.photos.uploadErrors.generic;
+/** The words the button and form use, so crew screens can pass them in Russian. */
+export type PhotoStrings = {
+  takePhoto: string; caption: string; captionPlaceholder: string; upload: string; uploading: string; discard: string;
+  uploaded: string; uploadedNoCaption: string; uploadErrors: Record<string, string>;
+};
+const ENGLISH: PhotoStrings = en.photos;
 
 /** Shrink a camera picture before it is sent: phone photos are often 10 MB or more. Falls back to the original file. */
 async function shrink(file: File): Promise<Blob> {
@@ -23,11 +28,18 @@ async function shrink(file: File): Promise<Blob> {
 }
 
 /** "Take photo": opens the tablet's camera, asks for an optional caption, sends the picture to CompanyCam. */
-export function TakePhoto({ jobId, onDone }: { jobId: string; onDone?: () => void }) {
+export function TakePhoto({ jobId, onDone, t = ENGLISH, defaultCaption = "", label }: {
+  jobId: string; onDone?: () => void; t?: PhotoStrings;
+  /** Pre-filled caption, e.g. the punchlist item being photographed. */
+  defaultCaption?: string;
+  /** Button text when it differs from t.takePhoto (e.g. "Add photo" on a punchlist item). */
+  label?: string;
+}) {
+  const errText = (code?: string) => t.uploadErrors[code ?? ""] ?? t.uploadErrors.generic;
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [caption, setCaption] = useState("");
+  const [caption, setCaption] = useState(defaultCaption);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -40,7 +52,7 @@ export function TakePhoto({ jobId, onDone }: { jobId: string; onDone?: () => voi
   }
   function reset() {
     if (preview) URL.revokeObjectURL(preview);
-    setFile(null); setPreview(null); setCaption("");
+    setFile(null); setPreview(null); setCaption(defaultCaption);
     if (input.current) input.current.value = "";
   }
 
@@ -55,7 +67,7 @@ export function TakePhoto({ jobId, onDone }: { jobId: string; onDone?: () => voi
     const out = (await res?.json().catch(() => ({}))) as { error?: string; captionSaved?: boolean } | undefined;
     setBusy(false);
     if (res?.ok) {
-      setMsg({ ok: true, text: out?.captionSaved === false ? en.photos.uploadedNoCaption : en.photos.uploaded });
+      setMsg({ ok: true, text: out?.captionSaved === false ? t.uploadedNoCaption : t.uploaded });
       reset();
       onDone?.();
     } else setMsg({ ok: false, text: errText(res?.status === 429 && !out?.error ? "rate_limited" : out?.error) });
@@ -64,16 +76,16 @@ export function TakePhoto({ jobId, onDone }: { jobId: string; onDone?: () => voi
   return (
     <div className="take-photo field-work noprint">
       <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.target.files?.[0])} />
-      {!file && <button type="button" className="big" onClick={() => input.current?.click()}>{en.photos.takePhoto}</button>}
+      {!file && <button type="button" className="big" onClick={() => input.current?.click()}>{label ?? t.takePhoto}</button>}
       {file && preview && (
         <div className="take-photo-form">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={preview} alt="" width={160} height={160} style={{ objectFit: "cover", borderRadius: 6 }} />
-          <label htmlFor="photo-caption">{en.photos.caption}</label>
-          <input id="photo-caption" value={caption} maxLength={200} placeholder={en.photos.captionPlaceholder} onChange={(e) => setCaption(e.target.value)} />
+          <label htmlFor={`photo-caption-${jobId}-${defaultCaption.length}`}>{t.caption}</label>
+          <input id={`photo-caption-${jobId}-${defaultCaption.length}`} value={caption} maxLength={200} placeholder={t.captionPlaceholder} onChange={(e) => setCaption(e.target.value)} />
           <div className="row">
-            <button type="button" onClick={send} disabled={busy}>{busy ? en.photos.uploading : en.photos.upload}</button>
-            <button type="button" className="secondary" onClick={reset} disabled={busy}>{en.photos.discard}</button>
+            <button type="button" onClick={send} disabled={busy}>{busy ? t.uploading : t.upload}</button>
+            <button type="button" className="secondary" onClick={reset} disabled={busy}>{t.discard}</button>
           </div>
         </div>
       )}

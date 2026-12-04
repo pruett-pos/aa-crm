@@ -381,7 +381,7 @@ test("production: a failure partway leaves nothing half done", async () => {
 });
 
 // ---------- what each person sees ----------
-test("view: estimator sees everything; crew leader sees only their trade, the address, and no customer name or prices", async () => {
+test("view: estimator sees everything; crew leader sees only their trade, the address and customer name, and no prices", async () => {
   const s = world();
   await scheduledBoth(s);
   const est = await productionView(s, EST1, "j1");
@@ -392,7 +392,7 @@ test("view: estimator sees everything; crew leader sees only their trade, the ad
 
   const crew = await productionView(s, CREW1, "j1");
   assert.deepEqual(crew.trades.map((t) => t.division), ["roofing"]);
-  assert.equal(crew.job.customerName, null);
+  assert.equal(crew.job.customerName, "Dana Miller");
   assert.equal(crew.job.propertyAddress, "77 Two Trades Ln, West Plains, MO 65775");
   assert.deepEqual(crew.materials?.sections.map((x) => x.division), ["roofing"]);
   assert.deepEqual(crew.selectionLines, []);

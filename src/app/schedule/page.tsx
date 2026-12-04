@@ -7,6 +7,7 @@ import { DIVISIONS } from "@/lib/leads/types.ts";
 import { getProductionStore } from "@/lib/production/index.ts";
 import { scheduleBoard, type BoardItem } from "@/lib/production/logic.ts";
 import { en } from "@/i18n/en.ts";
+import { crewStrings, type CrewStrings } from "@/i18n/crew.ts";
 
 type SP = { week?: string; division?: string; crew?: string };
 const DAY = 86_400_000;
@@ -18,13 +19,15 @@ function mondayOf(d: string): string {
 }
 const tradeName = (d: string) => (en.leads.divisionNames as Record<string, string>)[d] ?? d;
 
-function Table({ items, withDate }: { items: BoardItem[]; withDate: boolean }) {
+function Table({ items, withDate, t }: { items: BoardItem[]; withDate: boolean; t?: CrewStrings }) {
+  const trade = (d: string) => (t ? (t.divisions as Record<string, string>)[d] ?? d : tradeName(d));
+  const status = (s: BoardItem["status"]) => (t ? (t.tradeStatus as Record<string, string>)[s] ?? s : en.production.status[s]);
   return (
     <table className="lines">
       <thead>
         <tr>
-          {withDate && <th>{en.production.colDate}</th>}<th>{en.production.colJob}</th><th>{en.production.colTrade}</th>
-          <th>{en.production.colWhere}</th><th>{en.production.colCrew}</th><th>{en.production.colStatus}</th>
+          {withDate && <th>{t ? t.schedule.colDate : en.production.colDate}</th>}<th>{t ? t.schedule.colJob : en.production.colJob}</th><th>{t ? t.schedule.colTrade : en.production.colTrade}</th>
+          <th>{t ? t.schedule.colWhere : en.production.colWhere}</th>{!t && <th>{en.production.colCrew}</th>}<th>{t ? t.schedule.colStatus : en.production.colStatus}</th>
         </tr>
       </thead>
       <tbody>
@@ -32,10 +35,10 @@ function Table({ items, withDate }: { items: BoardItem[]; withDate: boolean }) {
           <tr key={`${i.jobId}-${i.division}`}>
             {withDate && <td>{i.installDate ?? ""}</td>}
             <td><Link href={`/jobs/${i.jobId}`}>{i.jobNumber}</Link></td>
-            <td>{tradeName(i.division)}</td>
+            <td>{trade(i.division)}</td>
             <td>{i.propertyAddress}{i.customerName ? <span className="muted small-text"> · {i.customerName}</span> : null}</td>
-            <td>{i.crewLeaderName ?? <span className="muted">{en.production.noCrew}</span>}</td>
-            <td>{en.production.status[i.status]}</td>
+            {!t && <td>{i.crewLeaderName ?? <span className="muted">{en.production.noCrew}</span>}</td>}
+            <td>{status(i.status)}</td>
           </tr>
         ))}
       </tbody>
@@ -50,6 +53,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   if (!hasRole(user.role, ["admin", "estimator", "production_manager", "crew_leader"])) redirect("/");
 
   const sp = await searchParams;
+  const ct = user.role === "crew_leader" ? crewStrings(user.preferredLang) : undefined;
   const today = localDate(new Date());
   const monday = mondayOf(sp.week && isDateString(sp.week) ? sp.week : today);
   const sunday = addDays(monday, 6);
@@ -63,14 +67,14 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <p className="noprint"><Link href="/">{en.home.back}</Link></p>
-      <h1>{en.production.boardTitle}</h1>
+      <p className="noprint"><Link href="/">{user.role === "crew_leader" ? crewStrings(user.preferredLang).job.back : en.home.back}</Link></p>
+      <h1>{ct ? ct.schedule.title : en.production.boardTitle}</h1>
       <p className="row noprint">
-        <Link href={`/schedule${qs(addDays(monday, -7))}`}>{en.production.prevWeek}</Link>
-        <Link href={`/schedule${qs(today)}`}>{en.production.thisWeek}</Link>
-        <Link href={`/schedule${qs(addDays(monday, 7))}`}>{en.production.nextWeek}</Link>
+        <Link className={ct ? "button big" : undefined} href={`/schedule${qs(addDays(monday, -7))}`}>{ct ? ct.schedule.prevWeek : en.production.prevWeek}</Link>
+        <Link className={ct ? "button big" : undefined} href={`/schedule${qs(today)}`}>{ct ? ct.schedule.thisWeek : en.production.thisWeek}</Link>
+        <Link className={ct ? "button big" : undefined} href={`/schedule${qs(addDays(monday, 7))}`}>{ct ? ct.schedule.nextWeek : en.production.nextWeek}</Link>
       </p>
-      <p className="muted">{en.production.week(monday, sunday)}</p>
+      <p className="muted">{ct ? ct.schedule.week(monday, sunday) : en.production.week(monday, sunday)}</p>
 
       {user.role !== "crew_leader" && (
         <form method="get" className="row noprint">
@@ -89,7 +93,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
         </form>
       )}
 
-      {board.items.length === 0 ? <p className="muted">{en.production.nothingThisWeek}</p> : <Table items={board.items} withDate />}
+      {board.items.length === 0 ? <p className="muted">{ct ? ct.schedule.empty : en.production.nothingThisWeek}</p> : <Table items={board.items} withDate t={ct} />}
 
       {user.role !== "crew_leader" && (
         <>

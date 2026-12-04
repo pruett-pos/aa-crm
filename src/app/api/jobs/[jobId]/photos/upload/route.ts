@@ -9,9 +9,9 @@ import { publicUrl } from "@/lib/public-url.ts";
 type Ctx = { params: Promise<{ jobId: string }> };
 const STATUS: Record<string, number> = { not_configured: 503, not_linked: 409, bad_type: 415, too_large: 413, empty: 400, busy: 429, service_error: 502 };
 
-// Admin, the job's estimator, and a PM with a trade on the job take photos. The picture goes to CompanyCam, not our database.
+// Admin, the job's estimator, a PM with a trade on the job, and a crew leader assigned to a confirmed trade take photos (canSeePhotos). The picture goes to CompanyCam, not our database.
 export async function POST(req: Request, { params }: Ctx) {
-  const check = await requireRole("admin", "estimator", "production_manager");
+  const check = await requireRole("admin", "estimator", "production_manager", "crew_leader");
   if (!check.ok) return check.response;
   if (!allow(`photo-upload:${check.user.id}`, 40, 15 * 60 * 1000)) return Response.json({ error: "rate_limited" }, { status: 429 });
   const { jobId } = await params;

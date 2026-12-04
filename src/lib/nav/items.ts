@@ -3,6 +3,7 @@
 import { can, hasRole, type Role } from "../auth/roles.ts";
 import { canTakeLeads } from "../leads/logic.ts";
 import { canManagePayouts } from "../commission/logic.ts";
+import { canSeeQueues } from "../queues/selection.ts";
 import { reportsFor } from "../reports/access.ts";
 import { en } from "../../i18n/en.ts";
 
@@ -30,6 +31,7 @@ const CATALOG: Def[] = [
   def("newLead", "/leads/new", en.nav.newLead, canTakeLeads),
   def("leads", "/leads", en.nav.leads, canTakeLeads),
   def("review", "/leads/review", en.nav.review, canTakeLeads),
+  def("queues", "/queues", en.queues.navLabel, (r) => canSeeQueues(r)),
   def("schedule", "/schedule", en.nav.schedule, (r) => hasRole(r, SCHEDULE_ROLES)),
   def("commissions", "/commissions", en.nav.commissions, (r) => hasRole(r, COMMISSION_ROLES)),
   def("payouts", "/commissions/payouts", en.nav.payouts, canManagePayouts),
@@ -45,12 +47,12 @@ const CATALOG: Def[] = [
 
 /** Which items get a bottom tab for each role (the rest go under "More"). */
 const TAB_KEYS: Record<Role, readonly string[]> = {
-  admin: ["home", "jobs", "leads", "schedule"],
+  admin: ["home", "jobs", "queues", "schedule"],
   csr: ["home", "newLead", "leads", "review"],
   estimator: ["home", "jobs", "schedule", "commissions"],
   production_manager: ["home", "jobs", "schedule", "reports"],
   crew_leader: ["home", "schedule"],
-  accounting: ["home", "jobs", "commissions", "reports"],
+  accounting: ["home", "jobs", "queues", "commissions"],
 };
 
 export function navFor(role: Role): NavModel {

@@ -14,9 +14,9 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unlink") }),
 ]);
 
-// Roles: admin and the job's own estimator create, link and retry. Only admin unlinks. Nothing is ever deleted in CompanyCam.
+// Roles: admin and the job's own estimator create, link and retry; accounting may only retry (from the work queues). Only admin unlinks. Nothing is ever deleted in CompanyCam.
 export async function POST(req: Request, { params }: Ctx) {
-  const check = await requireRole("admin", "estimator");
+  const check = await requireRole("admin", "estimator", "accounting");
   if (!check.ok) return check.response;
   if (!allow(`cc:${check.user.id}`, 30, 15 * 60 * 1000)) return Response.json({ error: "rate_limited" }, { status: 429 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
@@ -26,7 +26,9 @@ export async function POST(req: Request, { params }: Ctx) {
   const job = await getProductionStore().getJob(jobId);
   if (!job) return Response.json({ error: "not_found" }, { status: 404 });
   const a = parsed.data;
-  if (!canManageProject(actor, job) || (a.action === "unlink" && !canUnlinkProject(actor))) {
+  // Accounting works the sync-errors queue: it may only retry, never create, link or unlink.
+  if (actor.role === "accounting" && a.action !== "retry") return Response.json({ error: "forbidden" }, { status: 403 });
+  if ((actor.role !== "accounting" && !canManageProject(actor, job)) || (a.action === "unlink" && !canUnlinkProject(actor))) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
   const store = getCompanyCamStore(), client = getCompanyCamClient();

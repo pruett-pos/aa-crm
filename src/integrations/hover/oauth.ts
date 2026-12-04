@@ -8,6 +8,7 @@ import { withTimeout } from "../../lib/http/timeout.ts";
 const DEFAULT_BASE = "https://hover.to";
 
 export type HoverOAuthConfig = { clientId: string; clientSecret: string; redirectUri: string; baseUrl?: string };
+/** `ownerId` is Hover's `owner_id`, and `owner_type` in the same reply is "orgs": it is the ORGANIZATION's id, never a user id. */
 export type HoverTokens = { accessToken: string; refreshToken: string; expiresAt: Date; ownerId: string | null };
 
 /** Credentials from the environment, or null when Hover isn't set up (the feature then stays off). */

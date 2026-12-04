@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 type Row = {
   id: string; jobNumber: number; stage: string; needsReview: boolean; divisions: string[]; estimatorId: string | null;
   hoverJobId: string | null; hoverWebUrl: string | null; hoverStatus: string; hoverLinkMethod: string | null;
-  hoverAttempts: number; hoverNextAttemptAt: Date | null; hoverError: string | null;
+  hoverAttempts: number; hoverNextAttemptAt: Date | null; hoverError: string | null; hoverAssignedTo: string | null;
   property: { street: string; city: string; state: string; zip: string; customer: { firstName: string; lastName: string; phone: string | null; email: string | null } };
 };
 const include = { property: { include: { customer: true } } } as const;
@@ -27,7 +27,7 @@ export function createPrismaHoverLinkStore(db: PrismaClient): HoverLinkStore {
       street: r.property.street, city: r.property.city, state: r.property.state, zip: r.property.zip,
       divisions: r.divisions as Division[], estimatorId: r.estimatorId, estimatorEmail: users.find((u) => u.id === r.estimatorId)?.email ?? null,
       status: r.hoverStatus as HoverLinkStatus, hoverJobId: r.hoverJobId, webUrl: r.hoverWebUrl, linkMethod: r.hoverLinkMethod as HoverLinkMethod | null,
-      attempts: r.hoverAttempts, nextAttemptAt: r.hoverNextAttemptAt, error: r.hoverError,
+      attempts: r.hoverAttempts, nextAttemptAt: r.hoverNextAttemptAt, error: r.hoverError, assignedTo: r.hoverAssignedTo,
     }));
   };
   const getJob = async (jobId: string): Promise<HoverLinkJob | null> => {
@@ -59,7 +59,7 @@ export function createPrismaHoverLinkStore(db: PrismaClient): HoverLinkStore {
       try {
         await db.job.update({
           where: { id: jobId },
-          data: { hoverStatus: "linked", hoverJobId: l.hoverJobId, hoverWebUrl: l.webUrl, hoverLinkMethod: l.method, hoverAttempts: 0, hoverNextAttemptAt: null, hoverError: null },
+          data: { hoverStatus: "linked", hoverJobId: l.hoverJobId, hoverWebUrl: l.webUrl, hoverLinkMethod: l.method, hoverAssignedTo: l.assignedTo, hoverAttempts: 0, hoverNextAttemptAt: null, hoverError: null },
         });
         return true;
       } catch (e) {

@@ -99,7 +99,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
       {canOpenLinks && (
         <OpenLinksButtons
           jobId={job.id}
-          hover={{ links: hoverJob?.status === "linked" && hoverJob.hoverJobId ? hoverLinks(hoverJob.hoverJobId, hoverJob.webUrl) : null, failed: hoverJob?.status === "error" }}
+          hover={{ links: hoverJob?.status === "linked" && hoverJob.hoverJobId ? hoverLinks(hoverJob.hoverJobId, hoverJob.webUrl) : null, failed: hoverJob?.status === "error", assignedTo: hoverJob?.status === "linked" ? hoverJob.assignedTo : null }}
           companycam={{ links: ccJob?.status === "linked" && ccJob.projectId ? companyCamLinks(ccJob.projectId, ccJob.projectUrl) : null, failed: ccJob?.status === "error" }}
         />
       )}

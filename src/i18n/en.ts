@@ -1,4 +1,6 @@
 // All UI strings live here so crew-facing screens can get Russian labels later.
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export const en = {
   appName: "A&A CRM",
   login: {
@@ -39,17 +41,17 @@ export const en = {
       waitingOnYou: { title: "Waiting on you", empty: "Jobs on your trades where the next step is yours (confirm crew and dates, start or finish work, punchlist) will show here." },
     },
     notes: {
-      contractUnsigned: (days: number) => `Contract prepared ${days} days ago, not signed`,
-      depositDue: (amount: string, days: number) => `${amount} deposit due, signed ${days} days ago`,
-      invoicePastDue: (n: number, amount: string, days: number) => `Invoice ${n}: ${amount} owed, ${days} days past due`,
-      depreciation: (days: number) => `Waiting ${days} days`,
+      contractUnsigned: (days: number) => `Contract prepared ${plural(days, "day")} ago, not signed`,
+      depositDue: (amount: string, days: number) => `${amount} deposit due, signed ${plural(days, "day")} ago`,
+      invoicePastDue: (n: number, amount: string, days: number) => `Invoice ${n}: ${amount} owed, ${plural(days, "day")} past due`,
+      depreciation: (days: number) => `Waiting ${plural(days, "day")}`,
       pruettFailedTitle: "Pruett price sync failed",
-      pruettFailed: (days: number) => (days === 0 ? "The last run failed today. Prices may be out of date." : `The last run failed ${days} days ago. Prices may be out of date.`),
+      pruettFailed: (days: number) => (days === 0 ? "The last run failed today. Prices may be out of date." : `The last run failed ${plural(days, "day")} ago. Prices may be out of date.`),
       companycamFailed: (error: string) => `CompanyCam project not linked${error ? `: ${error}` : ""}`,
-      stale: (days: number) => `Nothing for ${days} days`,
+      stale: (days: number) => `Nothing for ${plural(days, "day")}`,
       reviewQueue: (n: number) => (n === 1 ? "1 lead is waiting for review" : `${n} leads are waiting for review`),
       reviewQueueHint: "Open the review list to confirm the market and route each one.",
-      waitingSince: (days: number) => (days <= 0 ? "Waiting since today" : `Waiting ${days} days`),
+      waitingSince: (days: number) => (days <= 0 ? "Waiting since today" : `Waiting ${plural(days, "day")}`),
     },
     appointmentTypes: { free_inspection: "Free inspection", insurance_inspection: "Insurance inspection", condition_report: "Paid condition report" },
     estimator: {

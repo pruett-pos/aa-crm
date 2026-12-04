@@ -8,6 +8,7 @@ import {
   TIERS, type ComputedItem, type ComputedScope, type JobAccess, type Product,
   type ScopeInput, type StoredScope,
 } from "./types.ts";
+import { autoSpecProblem, cleanAutoSpec, type AutoSpec } from "../estimating/templates.ts";
 
 export class ScopeInputError extends Error {}
 
@@ -62,11 +63,18 @@ export function computeScope(input: ScopeInput, catalog: Product[], jobDivisions
     } else {
       throw new ScopeInputError(`Line ${i + 1}: unknown line type`);
     }
+    let auto: AutoSpec | null = null;
+    if (it.auto) {
+      const problem = autoSpecProblem(it.auto);
+      if (problem) throw new ScopeInputError(`Line ${i + 1}: ${problem}`);
+      auto = cleanAutoSpec(it.auto);
+    }
     return {
       kind: it.kind, sortOrder: i, productId, description,
       quantity: it.quantity, unitCostCents,
       unitPriceCents: priceForTargetMarginCents(unitCostCents, input.targetMarginBps),
       color: it.color?.trim() || null, unit,
+      auto, manual: auto !== null && it.manual === true,
     };
   });
 
@@ -109,6 +117,8 @@ export type ScopeView = {
     kind: ComputedItem["kind"]; description: string; quantity: number;
     unitPriceCents: number; color: string | null; productId: string | null; unit: string | null;
     unitCostCents?: number;
+    /** Lines filled from a template: the formula, and whether the quantity was typed over. No money here. */
+    auto: AutoSpec | null; manual: boolean;
   }[];
   saleCents: number;
   // Present only for roles that may see margin (never on the customer PDF).
@@ -132,6 +142,7 @@ export function toView(
     items: scope.items.map((i) => ({
       kind: i.kind, description: i.description, quantity: i.quantity,
       unitPriceCents: i.unitPriceCents, color: i.color, productId: i.productId, unit: i.unit ?? null,
+      auto: i.auto ?? null, manual: i.manual === true,
       ...(showMargin ? { unitCostCents: i.unitCostCents } : {}),
     })),
   };

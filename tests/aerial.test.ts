@@ -9,7 +9,7 @@ import {
   panelState, pitchFromDegrees, squaresX10, validateSettings,
 } from "../src/lib/aerial/logic.ts";
 import { MemoryAerialStore } from "../src/lib/aerial/memory-store.ts";
-import type { AssemblyLine } from "../src/lib/estimating/assemblies.ts";
+import { templateFromAssembly, type AssemblyLine } from "./helpers/old-assemblies.ts";
 import type { Product } from "../src/lib/scopes/types.ts";
 import { setLogSinks } from "../src/lib/ops/log.ts";
 
@@ -376,6 +376,8 @@ const lines: AssemblyLine[] = [
   line("best", "shingles", { productId: "shingle-best" }), line("best", "drip_edge", { productId: "drip" }), line("best", "ridge_cap", { productId: "ridge" }),
   line("best", "install_shingles", { kind: "labor", unitCostCents: 9_000 }),
 ];
+// The same settings as the company "Roofing" template migration 029 makes from them: the ballpark numbers must not change.
+const template = templateFromAssembly(lines);
 const roof = { roofAreaSqft: 2000, rawAreaSqft: 2000, segmentCount: 2, segments: [{ areaSqft: 1000, pitch: "6/12", pitchDegrees: 26.6, azimuthDegrees: 0 }, { areaSqft: 1000, pitch: "6/12", pitchDegrees: 26.6, azimuthDegrees: 180 }] };
 
 test("ballpark: edge and ridge lengths are filled in from the average feet per square, so those materials are priced", () => {
@@ -387,7 +389,7 @@ test("ballpark: edge and ridge lengths are filled in from the average feet per s
 });
 
 test("ballpark: Good to Best range from the package templates and the price book, squares plus the default waste", () => {
-  const b = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, lines, products })!;
+  const b = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, template, products })!;
   assert.equal(b.wastePct, 10);
   // Good: 22 sq shingles (20 + 10%) at $88 cost (retail $100 less 12%), 18 drip edge at $8.80, 2 ridge cap at $52.80,
   // 20 sq labor at $90. Each line is priced at a 40% target margin (cost / 0.6).
@@ -398,21 +400,21 @@ test("ballpark: Good to Best range from the package templates and the price book
   assert.deepEqual([b.lowCents, b.highCents], [good, best]);
   assert.ok(Number.isInteger(b.lowCents) && Number.isInteger(b.highCents));                             // integer cents
   // Without the edge lengths the same roof prices lower: the edge and ridge materials really are in the number.
-  const bare = ballpark({ estimate: roof, settings: { ...DEFAULT_SETTINGS, eavesFt10PerSq: 0, rakesFt10PerSq: 0, ridgesHipsFt10PerSq: 0, valleysFt10PerSq: 0 }, lines, products })!;
+  const bare = ballpark({ estimate: roof, settings: { ...DEFAULT_SETTINGS, eavesFt10PerSq: 0, rakesFt10PerSq: 0, ridgesHipsFt10PerSq: 0, valleysFt10PerSq: 0 }, template, products })!;
   assert.equal(good - bare.lowCents, 18 * price(880) + 2 * price(5_280));
 });
 
 test("ballpark: follows the price book and the waste setting, skips inactive products, and is null with nothing to price", () => {
-  const base = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, lines, products })!;
-  const dearer = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, lines, products: products.map((p) => (p.id === "shingle-good" ? { ...p, retailCents: 12_000 } : p)) })!;
+  const base = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, template, products })!;
+  const dearer = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, template, products: products.map((p) => (p.id === "shingle-good" ? { ...p, retailCents: 12_000 } : p)) })!;
   assert.ok(dearer.lowCents > base.lowCents);
-  const moreWaste = ballpark({ estimate: roof, settings: { ...DEFAULT_SETTINGS, wasteBps: 2000 }, lines, products })!;
+  const moreWaste = ballpark({ estimate: roof, settings: { ...DEFAULT_SETTINGS, wasteBps: 2000 }, template, products })!;
   assert.ok(moreWaste.lowCents > base.lowCents && moreWaste.wastePct === 20);
-  const bigger = ballpark({ estimate: { ...roof, roofAreaSqft: 2200 }, settings: DEFAULT_SETTINGS, lines, products })!;      // a correction factor of 110%
+  const bigger = ballpark({ estimate: { ...roof, roofAreaSqft: 2200 }, settings: DEFAULT_SETTINGS, template, products })!;      // a correction factor of 110%
   assert.ok(bigger.lowCents > base.lowCents);
-  assert.equal(ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, lines: [], products }), null);
-  assert.equal(ballpark({ estimate: { ...roof, roofAreaSqft: 0 }, settings: DEFAULT_SETTINGS, lines, products }), null);
-  const gone = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, lines, products: products.map((p) => ({ ...p, active: p.id !== "shingle-best" })) })!;
+  assert.equal(ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, template: templateFromAssembly([]), products }), null);
+  assert.equal(ballpark({ estimate: { ...roof, roofAreaSqft: 0 }, settings: DEFAULT_SETTINGS, template, products }), null);
+  const gone = ballpark({ estimate: roof, settings: DEFAULT_SETTINGS, template, products: products.map((p) => ({ ...p, active: p.id !== "shingle-best" })) })!;
   assert.ok(gone.highCents < base.highCents);
 });
 

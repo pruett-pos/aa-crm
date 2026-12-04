@@ -414,6 +414,8 @@ model ScopeItem {
   unitPriceCents BigInt   @map("unit_price_cents")
   color          String?
   unit           String?
+  autoSpec       Json?    @map("auto_spec")
+  qtyManual      Boolean  @default(false) @map("qty_manual")
   scope          Scope    @relation(fields: [scopeId], references: [id], onDelete: Cascade)
   product        Product? @relation(fields: [productId], references: [id])
 
@@ -644,6 +646,51 @@ model RoofingAssemblyLine {
 
   @@unique([tier, role])
   @@map("roofing_assembly_lines")
+}
+
+model ScopeTemplate {
+  id              String              @id @default(uuid()) @db.Uuid
+  name            String
+  division        Division
+  ownerId         String?             @map("owner_id") @db.Uuid
+  tiered          Boolean             @default(false)
+  notes           String?
+  ballparkDefault Boolean             @default(false) @map("ballpark_default")
+  source          String?
+  createdBy       String?             @map("created_by") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  promotedBy      String?             @map("promoted_by") @db.Uuid
+  promotedAt      DateTime?           @map("promoted_at") @db.Timestamptz()
+  lines           ScopeTemplateLine[]
+
+  @@index([ownerId], map: "scope_templates_owner_idx")
+  @@map("scope_templates")
+}
+
+model ScopeTemplateLine {
+  id            String        @id @default(uuid()) @db.Uuid
+  templateId    String        @map("template_id") @db.Uuid
+  tier          String?
+  sortOrder     Int           @default(0) @map("sort_order")
+  enabled       Boolean       @default(true)
+  kind          String
+  productId     String?       @map("product_id") @db.Uuid
+  description   String?
+  unit          String?
+  unitCostCents BigInt?       @map("unit_cost_cents")
+  qtyMode       String        @map("qty_mode")
+  measureKey    String?       @map("measure_key")
+  factor        Decimal?      @db.Decimal(12, 4)
+  factorOp      String        @default("per") @map("factor_op")
+  wasteBps      Int           @default(0) @map("waste_bps")
+  rounding      String        @default("up")
+  fixedQty      Decimal?      @map("fixed_qty") @db.Decimal(12, 2)
+  template      ScopeTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId, sortOrder], map: "scope_template_lines_template_idx")
+  @@index([productId], map: "scope_template_lines_product_idx")
+  @@map("scope_template_lines")
 }
 
 model WorkOrder {

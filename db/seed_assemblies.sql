@@ -1,6 +1,8 @@
 -- SAMPLE roofing assembly settings for a DEV database only (sample products, sample coverage, SAMPLE labor rates).
 -- Production starts with no rows: an admin fills in A&A's real products, coverage and labor rates under Settings, Roofing assemblies.
 -- Run after schema.sql and seed_products.sql. Idempotent: it never overwrites a row that already exists.
+-- Since migration 029 the company "Roofing" template is what the CRM uses. On a dev database seeded AFTER 029 ran, run
+-- the last statement of db/migrations/029_scope_templates.sql again to copy these rows into the template (safe to re-run).
 INSERT INTO roofing_assembly_lines (tier, role, kind, product_id, description, unit, coverage, unit_cost_cents, sort_order)
 SELECT t.tier, m.role, 'material',
        (SELECT id FROM products WHERE pruett_sku = CASE WHEN m.role = 'shingles' THEN t.shingle ELSE m.sku END),

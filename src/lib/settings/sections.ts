@@ -13,7 +13,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: "commission", href: "/settings/commission", title: en.nav.commissionSettings, description: d.commission, show: canSetSchedule },
   { key: "marketing", href: "/settings/marketing", title: en.nav.marketing, description: d.marketing, show: admin },
   { key: "products", href: "/settings/products", title: en.nav.products, description: d.products, show: admin },
-  { key: "assemblies", href: "/settings/assemblies", title: en.nav.assemblies, description: d.assemblies, show: admin },
+  { key: "templates", href: "/settings/templates", title: en.nav.templates, description: d.templates, show: admin },
   { key: "aerial", href: "/settings/aerial", title: en.aerial.settings.title, description: d.aerial, show: admin },
   { key: "hover", href: "/settings/hover", title: en.nav.hover, description: d.hover, show: admin },
   { key: "audit", href: "/settings/audit", title: en.nav.audit, description: d.audit, show: admin },

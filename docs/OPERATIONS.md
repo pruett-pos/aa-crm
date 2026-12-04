@@ -38,6 +38,11 @@ npm run db:baseline               # one time, production only: show what would b
 npm run db:baseline -- --apply    # one time, production only: mark them
 ```
 
+Migrations that also move data:
+- `029_scope_templates` copies the roofing assembly settings (`roofing_assembly_lines`) into one company template called
+  "Roofing" (only when there are assembly rows and no copy yet). The old table is not changed, so it stays as a backup.
+  After deploying, open Settings > Templates and check the Roofing template and its "Use for the ballpark price" box.
+
 ### 2.2 One-time baseline for production (do this once)
 
 Production was created before the runner existed, so it has the tables but no `schema_migrations`. The baseline marks

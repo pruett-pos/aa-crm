@@ -53,6 +53,8 @@ button.small { padding: 0.25rem 0.625rem; font-size: 0.875rem; }
 .panel dl div { display: flex; justify-content: space-between; }
 .panel dt { color: #5c5a54; } .panel dd { margin: 0; font-weight: 600; }
 .warn { color: #9b1c1c; }
+button.link { margin: 0; padding: 0; min-height: 0; background: none; border: 0; color: var(--navy); text-decoration: underline; font-weight: 400; cursor: pointer; }
+.warn-panel { border-left-color: #9b1c1c; }
 .small-text { font-size: 0.8125rem; }
 select { width: 100%; padding: 0.375rem 0.5rem; border: 1px solid #b9b4a8; border-radius: 6px; background: #fff; font-size: 1rem; }
 
@@ -158,6 +160,9 @@ a, button, select, input[type="checkbox"] { touch-action: manipulation; }
 }
 .search-hit:hover, .search-hit.on { background: #fbf1dc; }
 .search-sub { display: block; font-size: 0.8125rem; color: #5c5a54; }
+.product-picker { min-width: 16rem; }
+.product-picker input { min-height: 40px; }
+.product-picker .search-results { min-width: 22rem; }
 @media (max-width: 899px) {
   .search-top { display: block; position: sticky; top: 0; z-index: 25; padding: 0.5rem 1rem; background: var(--navy); }
   .search-top input { border: 0; }

@@ -26,7 +26,9 @@ export interface CatalogStore {
   create(p: ValidProduct): Promise<Product>;
   /** Throws not_found, or duplicate_sku when the new SKU belongs to another product. */
   update(id: string, p: ValidProduct): Promise<Product>;
-  /** Throws not_found, or in_use when a scope line or a roofing assembly still points at it. */
+  /** Products matching every word (see search.ts), best first, at most `take`. Inactive ones only when asked. */
+  search(q: { terms: string[]; includeInactive: boolean; take: number }): Promise<Product[]>;
+  /** Throws not_found, or in_use when a scope line or a template line still points at it. */
   remove(id: string): Promise<void>;
   /** Every product with the fields the Pruett price sync compares. */
   listForSync(): Promise<SyncProduct[]>;

@@ -6,6 +6,8 @@ export type AuthUser = {
   email: string;
   role: Role;
   active: boolean;
+  /** Language for crew screens. Missing means English. */
+  preferredLang?: "en" | "ru";
 };
 
 /** Everything the auth core needs from storage. Tokens and session ids are stored hashed. */

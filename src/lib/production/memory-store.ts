@@ -21,6 +21,11 @@ export class MemoryProductionStore implements ProductionStore {
   async pmDivisions(userId: string) { return this.pm.get(userId) ?? []; }
   async listCrewLeaders() { return this.crew; }
   async isActiveCrewLeader(id: string) { return this.crew.some((c) => c.id === id); }
+  estimators = new Map<string, { name: string; phone: string | null }>();
+  async estimatorContact(jobId: string) {
+    const j = this.jobs.find((x) => x.id === jobId);
+    return (j?.estimatorId && this.estimators.get(j.estimatorId)) || null;
+  }
   async getChosenScopes(jobId: string) { return this.chosen.filter((s) => s.jobId === jobId && s.selected); }
   async listProducts() { return this.products; }
 

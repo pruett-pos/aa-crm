@@ -87,6 +87,14 @@ export function createPrismaProductionStore(db: PrismaClient): ProductionStore {
     async isActiveCrewLeader(userId) {
       return UUID.test(userId) && (await db.user.count({ where: { id: userId, role: "crew_leader", active: true } })) > 0;
     },
+    async estimatorContact(jobId) {
+      if (!UUID.test(jobId)) return null;
+      const j = await db.job.findUnique({ where: { id: jobId }, select: { estimatorId: true } });
+      if (!j?.estimatorId) return null;
+      const u = await db.user.findUnique({ where: { id: j.estimatorId }, select: { fullName: true, phone: true } });
+      return u ? { name: u.fullName, phone: u.phone } : null;
+    },
+
     async getChosenScopes(jobId) {
       if (!UUID.test(jobId)) return [];
       const rows = await db.scope.findMany({ where: { jobId, selected: true }, include: { items: true } });

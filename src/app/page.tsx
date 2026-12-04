@@ -17,6 +17,6 @@ export default async function HomePage() {
     case "attention": return <NeedsAttention groups={view.groups} />;
     case "estimator": return <EstimatorDay view={view} />;
     case "csr": return <CsrHome view={view} />;
-    case "crew": return <CrewToday view={view} />;
+    case "crew": return <CrewToday view={view} lang={user.preferredLang} />;
   }
 }

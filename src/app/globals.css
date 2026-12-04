@@ -282,3 +282,20 @@ a.secondary-link { background: transparent; color: var(--navy); border: 1px soli
 @media (max-width: 520px) { .slot-day { grid-template-columns: 1fr; } .slot-date { margin-top: 0.25rem; } }
 .intake input, .intake button, .intake a.tap { min-height: 44px; }
 @media (max-width: 520px) { .slot-time { white-space: nowrap; font-size: 0.6875rem; } button.slot { padding-left: 0; padding-right: 0; } }
+
+/* ---- Crew screens: phone first ---- */
+.lang-toggle { display: flex; gap: 0.5rem; justify-content: flex-end; padding: 0.5rem 1rem 0; }
+.lang-toggle button { min-height: 48px; min-width: 96px; }
+.lang-toggle button.on { background: #D4A24C; color: #1A1A1A; border-color: #D4A24C; }
+.crew-card h1 { margin-bottom: 0.25rem; }
+.crew-card .tap-row { display: flex; align-items: center; min-height: 56px; gap: 0.75rem; }
+.crew-card a.button, .crew-card button { min-height: 56px; }
+.crew-card .trade-block { border-top: 1px solid #d9d2c3; padding-top: 0.75rem; margin-top: 0.75rem; }
+.crew-card ul.plain { list-style: none; padding: 0; margin: 0; }
+.crew-card ul.plain li { padding: 0.5rem 0; border-bottom: 1px solid #eee7d6; }
+.punch-crew { list-style: none; padding: 0; margin: 0; }
+.punch-crew li { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 0; border-bottom: 1px solid #eee7d6; }
+.punch-crew .punch-check { display: flex; align-items: center; gap: 1rem; min-height: 56px; font-size: 1.125rem; cursor: pointer; }
+.punch-crew .punch-check input { width: 32px; height: 32px; flex: none; }
+.punch-crew .punch-check.done span { color: #555; text-decoration: line-through; }
+.punch-complete { width: 100%; min-height: 64px; font-size: 1.25rem; margin-top: 1rem; }

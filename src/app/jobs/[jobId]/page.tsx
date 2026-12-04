@@ -10,6 +10,12 @@ import { balanceDueCents } from "@/lib/rules.ts";
 import { en } from "@/i18n/en.ts";
 import { StageBadge } from "@/app/stage-badge.tsx";
 import { TakePhoto } from "./production/take-photo.tsx";
+import { CrewCard } from "./crew-card.tsx";
+import { crewStrings } from "@/i18n/crew.ts";
+import { loadCrewCard } from "@/lib/crew/card.ts";
+import { getProductionStore } from "@/lib/production/index.ts";
+import { ProductionError } from "@/lib/production/logic.ts";
+import { getWorkOrderStore } from "@/lib/workorders/index.ts";
 import { AdvanceButton } from "./advance-button.tsx";
 import { JobTypeButtons } from "./job-type-buttons.tsx";
 
@@ -22,6 +28,17 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
   if (!user) redirect("/login");
   const { jobId } = await params;
 
+  // Crew leaders get their own phone-first card, in their language (no prices, no customer phone).
+  if (user.role === "crew_leader") {
+    try {
+      const card = await loadCrewCard(getProductionStore(), getWorkOrderStore(), { id: user.id, role: user.role }, jobId);
+      return <CrewCard card={card} t={crewStrings(user.preferredLang)} />;
+    } catch (e) {
+      if (e instanceof ProductionError && (e.code === "not_found" || e.code === "forbidden")) notFound();
+      throw e;
+    }
+  }
+
   const store = getJobOverviewStore();
   const job = await store.getOverview(jobId);
   if (!job) notFound();
@@ -30,8 +47,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
   const access = jobAccess(user, job, managerIds, pmDivisions);
   if (!access.canView) notFound(); // told it doesn't exist, as on the other job screens
 
-  const isCrew = user.role === "crew_leader";
-  const mine = isCrew ? job.trades.filter((t) => t.crewLeaderId === user.id) : job.trades;
+  const mine = job.trades;
   const next = nextStep({ stage: job.stage, user: { id: user.id, role: user.role }, facts: job, pmDivisions });
   const fullAddress = `${job.address.street}, ${job.address.city}, ${job.address.state} ${job.address.zip}`;
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress)}`;
@@ -41,7 +57,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
 
   return (
     <>
-      <p className="noprint"><Link href={isCrew ? "/schedule" : user.role === "csr" ? "/leads" : "/jobs"}>{isCrew ? en.production.navSchedule : user.role === "csr" ? en.leads.navList : en.jobOverview.backToJobs}</Link></p>
+      <p className="noprint"><Link href={user.role === "csr" ? "/leads" : "/jobs"}>{user.role === "csr" ? en.leads.navList : en.jobOverview.backToJobs}</Link></p>
       <h1>{en.jobOverview.title(job.jobNumber)}</h1>
 
       {next ? (
@@ -88,7 +104,7 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
           <div><dt>{en.jobOverview.stage}</dt><dd><StageBadge stage={job.stage} /></dd></div>
           <div><dt>{en.jobOverview.divisions}</dt><dd>{job.divisions.map((d) => en.leads.divisionNames[d]).join(", ")}</dd></div>
           <div><dt>{en.jobOverview.jobType}</dt><dd>{en.jobs.types[job.jobType]}</dd></div>
-          {!isCrew && <div><dt>{en.jobOverview.estimator}</dt><dd>{job.estimatorName ?? en.jobOverview.unassigned}</dd></div>}
+          <div><dt>{en.jobOverview.estimator}</dt><dd>{job.estimatorName ?? en.jobOverview.unassigned}</dd></div>
         </dl>
       </div>
 

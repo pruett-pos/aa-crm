@@ -14,6 +14,8 @@ export class MemoryCloseoutStore implements CloseoutStore {
   sections = new Map<string, InvoiceSection[]>();
   invoices: (InvoiceRow & { pdf: Uint8Array })[] = [];
   stageHistory: { jobId: string; from: string; to: string; by: string }[] = [];
+  /** Names for "completed by", by user id. */
+  names = new Map<string, string>();
   private nextNumber = 1001;
   private nextItem = 1;
   private locks = new Map<string, Promise<unknown>>();
@@ -78,6 +80,16 @@ export class MemoryCloseoutStore implements CloseoutStore {
         if (patch.labelRu !== undefined) i.labelRu = patch.labelRu;
         if (patch.done !== undefined) Object.assign(i, patch.done ? { done: true, doneBy: actorId, doneAt: at } : { done: false, doneBy: null, doneAt: null });
         return true;
+      },
+      async markPunchlistComplete(actorId, at) {
+        const j = self.job(jobId)!;
+        j.punchlistCompletedAt = at;
+        j.punchlistCompletedByName = self.names.get(actorId) ?? actorId;
+      },
+      async clearPunchlistComplete() {
+        const j = self.job(jobId)!;
+        j.punchlistCompletedAt = null;
+        j.punchlistCompletedByName = null;
       },
       async deleteItem(id) {
         const k = self.items.findIndex((x) => x.id === id && x.jobId === jobId);

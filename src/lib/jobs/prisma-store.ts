@@ -40,6 +40,14 @@ export function createPrismaJobOverviewStore(db: PrismaClient): JobOverviewStore
       };
     },
 
+    async getOverviews(jobIds) {
+      const out = new Map<string, JobOverviewData>();
+      const unique = [...new Set(jobIds)].slice(0, 80);
+      const rows = await Promise.all(unique.map((id) => this.getOverview(id)));
+      for (const r of rows) if (r) out.set(r.id, r);
+      return out;
+    },
+
     async pmDivisions(userId) {
       if (!UUID.test(userId)) return [];
       const rows = await db.divisionManager.findMany({ where: { userId } });

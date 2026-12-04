@@ -9,6 +9,7 @@ import { nextStep } from "@/lib/jobs/next-step.ts";
 import { balanceDueCents } from "@/lib/rules.ts";
 import { en } from "@/i18n/en.ts";
 import { StageBadge } from "@/app/stage-badge.tsx";
+import { TakePhoto } from "./production/take-photo.tsx";
 import { AdvanceButton } from "./advance-button.tsx";
 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -63,6 +64,8 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
       {canPresent && (
         <p className="noprint"><Link className="button big" href={`/jobs/${job.id}/present`}>{en.present.openButton}</Link></p>
       )}
+
+      {["admin", "estimator", "production_manager"].includes(user.role) && <TakePhoto jobId={job.id} />}
 
       {access.tabs.length > 0 && (
         <nav className="job-tabs noprint" aria-label={en.jobOverview.tabsLabel}>

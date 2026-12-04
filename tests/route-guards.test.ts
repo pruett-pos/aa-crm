@@ -23,6 +23,7 @@ const PUBLIC: Record<string, RegExp> = {
   "app/api/auth/verify/route.ts": /redeemLoginToken/,            // one-time token
   "app/api/auth/logout/route.ts": /destroySession/,              // ends the caller's own session
   "app/api/leads/website/route.ts": /WEBSITE_FORM_SECRET|websiteFormSecret|x-website-form-secret/i, // shared secret header
+  "app/api/photo-handoff/[token]/route.ts": /takeHandoff/,        // one-time unguessable token, 5 minutes; CompanyCam downloads the photo here
   "app/api/health/route.ts": /checkHealth/,                      // returns only ok / down
 };
 

@@ -176,4 +176,10 @@ export const ru = {
       generic: "Не удалось выполнить. Повторите.",
     },
   },
+  // NEW (Dec 2026): Roofus greeting by time of day; needs native-speaker review (on top of the file-level note).
+  roofus: {
+    goodMorning: (first) => `Доброе утро, ${first}!`,
+    goodAfternoon: (first) => `Добрый день, ${first}!`,
+    goodEvening: (first) => `Добрый вечер, ${first}!`,
+  },
 } satisfies DeepPartial<CrewStrings>;

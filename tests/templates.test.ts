@@ -220,7 +220,7 @@ function deps() {
   const store = new MemoryTemplateStore();
   store.userNames.set("est1", "Estimator One");
   const audit: { action: string; entityId: string; summary: string }[] = [];
-  return { store, audit, d: { store, productIds: async () => new Set(catalog.map((p) => p.id)) as ReadonlySet<string>, audit: async (e: { action: string; entityId: string; summary: string }) => { audit.push(e); } } };
+  return { store, audit, d: { store, productIds: async () => new Set(catalog.map((p) => p.id)) as ReadonlySet<string>, audit: async (e: { action: string; entityId: string; summary: string }) => { audit.push(e); }, packages: { usingTemplate: async () => [] } } };
 }
 const code = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return e instanceof TemplateError ? e.code : String(e); } };
 

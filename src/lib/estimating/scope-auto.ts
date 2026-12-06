@@ -5,6 +5,7 @@ import { ScopeInputError, canWriteScopes, computeScope } from "../scopes/service
 import type { Product, ScopeItemInput, ScopeStore, Tier } from "../scopes/types.ts";
 import { TemplateError, getTemplate, type TemplateStore } from "./template-service.ts";
 import { applyTemplate, autoQuantity, planRefresh, type AppliedTier, type LeftOut, type RefreshChange } from "./templates.ts";
+import { getPackage, type PackageStore } from "./package-service.ts";
 
 // Filling a job's scope from a template, and keeping its automatic quantities in step with the measurements.
 // Measurements here ALWAYS come from the job's MeasurementStore (Hover or typed in): the newest record, or none.
@@ -111,4 +112,100 @@ export async function refreshQuantities(deps: ScopeAutoDeps, user: AuthUser, job
     await deps.contracts.clearSelectionIfSelected(job.id, scope.division, scope.tier);
   }
   return { changes: out, scopesChanged: toSave.length };
+}
+
+// ---------- Start from package ----------
+export type PackageFillDeps = ScopeAutoDeps & {
+  packages: PackageStore;
+  /** Add a trade to the job (the same rules as "Add a trade"). Only called for trades the estimator confirmed. */
+  addTrade(jobId: string, division: Division): Promise<void>;
+};
+
+export type PackageChoice = "replace" | "skip";
+export type PackageTrade = {
+  division: Division;
+  templateName: string;
+  action: "filled" | "skipped";
+  /** The builder replaces (rather than adds to) the lines of the tiers this fills. */
+  replace: boolean;
+  result: FillResult | null;
+};
+export type PackageTradeSummary = {
+  division: Division;
+  action: "filled" | "skipped";
+  added: boolean;
+  linesAdded: number;
+  tiers: Tier[];
+  leftOut: LeftOut[];
+  /** Lines kept with a blank quantity: measured lines with no measurement yet, and "enter on site" lines. */
+  needsMeasurement: number;
+  enterOnSite: number;
+};
+export type PackageFillResult = {
+  package: { id: string; name: string };
+  addedDivisions: Division[];
+  trades: PackageTrade[];
+  summary: PackageTradeSummary[];
+};
+
+/** One summary for the whole package: per trade, the lines added and anything left out. */
+export function packageSummary(trades: PackageTrade[], added: Division[] = []): PackageTradeSummary[] {
+  return trades.map((t) => {
+    const items = t.result?.tiers.flatMap((x) => x.items) ?? [];
+    return {
+      division: t.division, action: t.action, added: added.includes(t.division),
+      linesAdded: items.length,
+      tiers: t.result?.tiers.map((x) => x.tier) ?? [],
+      leftOut: t.result?.leftOut ?? [],
+      needsMeasurement: items.filter((i) => i.status === "needs_measurement").length,
+      enterOnSite: items.filter((i) => i.status === "enter_on_site").length,
+    };
+  });
+}
+
+/**
+ * "Start from package": every trade the package covers is filled by fillFromTemplate, exactly as if the estimator had
+ * picked that trade's template. Nothing is saved except trades the estimator confirmed adding to the job.
+ *  - A trade the job doesn't list needs an answer: in `addDivisions` (add it) or choice "skip". Otherwise needs_trades.
+ *  - A trade with saved scope lines needs "replace" or "skip". Otherwise needs_choice.
+ * Every question is checked before anything is written.
+ */
+export async function fillFromPackage(
+  deps: PackageFillDeps, user: AuthUser,
+  a: { jobId: string; packageId: string; tier: Tier; choices?: Partial<Record<string, PackageChoice>>; addDivisions?: string[] },
+): Promise<PackageFillResult> {
+  const job = await writableJob(deps, user, a.jobId);
+  const pkg = await getPackage(deps.packages, user, a.packageId);
+  const choices = a.choices ?? {};
+  const confirm = new Set(a.addDivisions ?? []);
+
+  const missing = pkg.items.map((i) => i.division).filter((d) => !job.divisions.includes(d));
+  const unanswered = missing.filter((d) => !confirm.has(d) && choices[d] !== "skip");
+  if (unanswered.length > 0) throw new TemplateError("needs_trades", "Confirm adding these trades to the job, or skip them", unanswered);
+  const toAdd = missing.filter((d) => confirm.has(d) && choices[d] !== "skip");
+
+  const withLines = new Set((await deps.scopes.listScopes(job.id)).filter((s) => s.items.length > 0).map((s) => s.division));
+  const undecided = pkg.items.map((i) => i.division).filter((d) => withLines.has(d) && choices[d] !== "replace" && choices[d] !== "skip");
+  if (undecided.length > 0) throw new TemplateError("needs_choice", "These trades already have scope lines: replace them or skip the trade", undecided);
+
+  for (const d of toAdd) {
+    try {
+      await deps.addTrade(job.id, d);
+    } catch (e) {
+      throw new TemplateError("cannot_add_trade", e instanceof Error && e.message && e.message !== "already_signed" ? e.message : "That trade can't be added to this job", [d]);
+    }
+  }
+
+  const trades: PackageTrade[] = [];
+  for (const item of pkg.items) {
+    const d = item.division;
+    const skip = choices[d] === "skip" || (missing.includes(d) && !toAdd.includes(d));
+    if (skip) {
+      trades.push({ division: d, templateName: item.templateName, action: "skipped", replace: false, result: null });
+      continue;
+    }
+    const result = await fillFromTemplate(deps, user, { jobId: job.id, templateId: item.templateId, division: d, tier: a.tier });
+    trades.push({ division: d, templateName: item.templateName, action: "filled", replace: choices[d] === "replace", result });
+  }
+  return { package: { id: pkg.id, name: pkg.name }, addedDivisions: toAdd, trades, summary: packageSummary(trades, toAdd) };
 }

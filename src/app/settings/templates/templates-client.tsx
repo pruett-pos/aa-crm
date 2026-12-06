@@ -80,7 +80,7 @@ export function TemplatesClient({ initial, products, me }: { initial: Wire[]; pr
     const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: payload ? JSON.stringify(payload) : undefined }).catch(() => null);
     const out = ((await res?.json().catch(() => ({}))) ?? {}) as { template?: Wire; error?: string; message?: string };
     setBusy(false);
-    if (!res?.ok) setMsg({ ok: false, text: out.error === "invalid_template" && out.message ? out.message : errText(res?.status === 429 ? "rate_limited" : out.error) });
+    if (!res?.ok) setMsg({ ok: false, text: (out.error === "invalid_template" || out.error === "in_use") && out.message ? out.message : errText(res?.status === 429 ? "rate_limited" : out.error) });
     return { ok: !!res?.ok, out };
   }
   const put = (x: Wire) => setItems((xs) => [...xs.filter((y) => y.id !== x.id).map((y) => (x.ballparkDefault ? { ...y, ballparkDefault: false } : y)), x].sort((a, b) => a.name.localeCompare(b.name)));

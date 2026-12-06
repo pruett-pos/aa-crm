@@ -663,6 +663,7 @@ model ScopeTemplate {
   promotedBy      String?             @map("promoted_by") @db.Uuid
   promotedAt      DateTime?           @map("promoted_at") @db.Timestamptz()
   lines           ScopeTemplateLine[]
+  packageItems    TemplatePackageItem[]
 
   @@index([ownerId], map: "scope_templates_owner_idx")
   @@map("scope_templates")
@@ -785,4 +786,34 @@ model AerialSettings {
   updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz()
 
   @@map("aerial_settings")
+}
+
+model TemplatePackage {
+  id         String                @id @default(uuid()) @db.Uuid
+  name       String
+  notes      String?
+  ownerId    String?               @map("owner_id") @db.Uuid
+  createdBy  String?               @map("created_by") @db.Uuid
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt  DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  promotedBy String?               @map("promoted_by") @db.Uuid
+  promotedAt DateTime?             @map("promoted_at") @db.Timestamptz()
+  items      TemplatePackageItem[]
+
+  @@index([ownerId], map: "template_packages_owner_idx")
+  @@map("template_packages")
+}
+
+model TemplatePackageItem {
+  packageId  String          @map("package_id") @db.Uuid
+  templateId String          @map("template_id") @db.Uuid
+  division   Division
+  sortOrder  Int             @default(0) @map("sort_order")
+  package    TemplatePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  template   ScopeTemplate   @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@id([packageId, templateId])
+  @@unique([packageId, division], map: "template_package_items_one_per_trade")
+  @@index([templateId], map: "template_package_items_template_idx")
+  @@map("template_package_items")
 }

@@ -85,6 +85,14 @@ export function computeScope(input: ScopeInput, catalog: Product[], jobDivisions
   };
 }
 
+/**
+ * The lines the customer sees. For a carrier-priced (Xactimate) scope these are the carrier's lines only; its material and
+ * labor lines are A&A's cost and carry no price. For every other scope, all lines.
+ */
+export function customerLines<T extends { kind: string }>(scope: { pricing?: "margin" | "carrier"; items: T[] }): T[] {
+  return scope.pricing === "carrier" ? scope.items.filter((i) => i.kind === "carrier") : scope.items;
+}
+
 // ---------- Access ----------
 const CONTRACT_INDEX = STAGES.indexOf("contract_signed");
 
@@ -113,6 +121,8 @@ export type ScopeView = {
   selected: boolean;
   tier: ComputedScope["tier"];
   title: string;
+  /** "carrier": an imported Xactimate estimate (read-only in the builder). */
+  pricing: "margin" | "carrier";
   items: {
     kind: ComputedItem["kind"]; description: string; quantity: number;
     unitPriceCents: number; color: string | null; productId: string | null; unit: string | null;
@@ -139,7 +149,9 @@ export function toView(
     role === "admin";
   const view: ScopeView = {
     id: scope.id, division: scope.division, selected: scope.selected, tier: scope.tier, title: scope.title, saleCents: scope.saleCents,
-    items: scope.items.map((i) => ({
+    pricing: scope.pricing ?? "margin",
+    // People who may not see cost see only the customer's lines (a carrier scope's cost lines are A&A's cost).
+    items: (showMargin ? scope.items : customerLines(scope)).map((i) => ({
       kind: i.kind, description: i.description, quantity: i.quantity,
       unitPriceCents: i.unitPriceCents, color: i.color, productId: i.productId, unit: i.unit ?? null,
       auto: i.auto ?? null, manual: i.manual === true,

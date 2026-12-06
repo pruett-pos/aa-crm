@@ -9,7 +9,7 @@ export type ScopePageData =
   | { status: "forbidden" }
   | {
       status: "ok";
-      job: { id: string; jobNumber: number };
+      job: { id: string; jobNumber: number; jobType: "retail" | "insurance" | "condition_report" };
       canEdit: boolean;
       /** The products this job's scopes already use, for people who can edit (they may see cost). New ones come from product search. */
       products: CatalogItem[];
@@ -39,7 +39,7 @@ export async function loadScopeData(store: ScopeStore, user: AuthUser, jobId: st
   ]);
   return {
     status: "ok",
-    job: { id: job.id, jobNumber: summary?.jobNumber ?? 0 },
+    job: { id: job.id, jobNumber: summary?.jobNumber ?? 0, jobType: summary?.jobType ?? "retail" },
     canEdit,
     viewerRole: user.role,
     commissionOwnTruck:

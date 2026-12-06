@@ -214,3 +214,40 @@ test("material cost: Pruett's own price when synced, otherwise retail less the B
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: 8_799 }), 8_799);
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: 0 }), 0);
 });
+
+// ---------- Xactimate ----------
+import {
+  parseXactimateMoneyCents, lineExtensionCents, xactimateLineMismatches, xactimateLineTotals, xactimateSummaryMismatches,
+} from "../src/lib/rules.ts";
+
+test("Xactimate money: commas, brackets for depreciation, dollar sign; anything else is unreadable", () => {
+  assert.equal(parseXactimateMoneyCents("1,879.07"), 187_907);
+  assert.equal(parseXactimateMoneyCents("0.00"), 0);
+  assert.equal(parseXactimateMoneyCents("(313.18)"), 31_318);
+  assert.equal(parseXactimateMoneyCents("<1,313.18>"), 131_318);
+  assert.equal(parseXactimateMoneyCents("$26,654.86"), 2_665_486);
+  for (const bad of ["1,87.07", "12.5", "abc", "", "1.234", "12,34.00"]) assert.equal(parseXactimateMoneyCents(bad), null, bad);
+});
+
+test("Xactimate line: RCV = qty x unit price + tax + O&P and ACV = RCV - depreciation, else a mismatch", () => {
+  const ok = { quantity: 27.33, unitPriceCents: 26_847, taxCents: 21_410, opCents: 151_028, rcvCents: 906_167, depreciationCents: 98_412, acvCents: 807_755 };
+  assert.equal(lineExtensionCents(27.33, 26_847), 733_729);
+  assert.deepEqual(xactimateLineMismatches(ok), []);
+  assert.deepEqual(xactimateLineMismatches({ ...ok, rcvCents: 906_168 }).map((m) => m.field), [], "one cent of rounding is allowed");
+  assert.deepEqual(xactimateLineMismatches({ ...ok, rcvCents: 906_267 }).map((m) => m.field), ["rcv", "acv"]);
+  assert.deepEqual(xactimateLineMismatches({ ...ok, acvCents: 800_000 }), [{ field: "acv", pdfCents: 800_000, computedCents: 807_755 }]);
+  assert.deepEqual(xactimateLineMismatches({ ...ok, taxCents: null }).map((m) => m.field), [], "unread numbers are reported elsewhere, not guessed");
+});
+
+test("Xactimate summary: checked against its lines and against itself; nothing is corrected", () => {
+  const a = { quantity: 2, unitPriceCents: 10_000, taxCents: 500, opCents: 4_000, rcvCents: 24_500, depreciationCents: 2_000, acvCents: 22_500 };
+  const b = { quantity: 1, unitPriceCents: 5_000, taxCents: 0, opCents: 1_000, rcvCents: 6_000, depreciationCents: 0, acvCents: 6_000 };
+  assert.deepEqual(xactimateLineTotals([a, b]), { lineItemTotalCents: 25_000, taxCents: 500, opCents: 5_000, rcvCents: 30_500, depreciationCents: 2_000, acvCents: 28_500 });
+  const good = { lineItemTotalCents: 25_000, materialTaxCents: 500, overheadCents: 2_500, profitCents: 2_500, rcvCents: 30_500, depreciationCents: 2_000, acvCents: 28_500, deductibleCents: 10_000, netClaimCents: 18_500 };
+  assert.deepEqual(xactimateSummaryMismatches([a, b], good), []);
+  const tampered = xactimateSummaryMismatches([a, b], { ...good, rcvCents: 31_500 });
+  assert.deepEqual(tampered.map((m) => m.field), ["rcv", "rcvFromSummary", "acvFromSummary"]);
+  assert.deepEqual(tampered[0], { field: "rcv", pdfCents: 31_500, computedCents: 30_500 });
+  assert.deepEqual(xactimateSummaryMismatches([a, b], { ...good, netClaimCents: 28_500 }).map((m) => m.field), ["netClaim"]);
+  assert.equal(xactimateLineTotals([a, { ...b, rcvCents: null }]).rcvCents, null, "a total needs every line read");
+});

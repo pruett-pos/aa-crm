@@ -3,7 +3,11 @@ import type { AutoSpec } from "../estimating/templates.ts";
 
 export const TIERS = ["good", "better", "best"] as const;
 export type Tier = (typeof TIERS)[number];
-export type LineKind = "material" | "labor" | "misc";
+/**
+ * "carrier": a customer line of an insurance scope as the carrier priced it (imported Xactimate estimate). It has a price
+ * and no cost; that scope's A&A cost is on its material and labor lines, which have no price.
+ */
+export type LineKind = "material" | "labor" | "misc" | "carrier";
 
 export type Product = {
   id: string;
@@ -70,6 +74,8 @@ export type ComputedScope = {
   tier: Tier;
   title: string;
   targetMarginBps: number;
+  /** "carrier" = an imported Xactimate estimate: never re-priced by margin, changed only by importing. Absent = "margin". */
+  pricing?: "margin" | "carrier";
   items: ComputedItem[];
   costCents: number;
   saleCents: number;

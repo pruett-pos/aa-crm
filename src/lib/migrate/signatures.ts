@@ -40,6 +40,11 @@ export const SIGNATURES: Record<string, Signature> = {
     tables: ["scope_templates", "scope_template_lines"], columns: ["scope_items.auto_spec", "scope_items.qty_manual"],
     indexes: ["scope_templates_one_ballpark", "scope_template_lines_template_idx"],
   },
+  "030_xactimate_import": {
+    tables: ["xactimate_estimates", "xactimate_lines", "xactimate_mappings", "xactimate_section_trades"],
+    columns: ["scopes.pricing", "scopes.xactimate_estimate_id", "supplements.estimate_id"],
+    indexes: ["xactimate_estimates_job_idx", "xactimate_lines_estimate_idx"],
+  },
   "027_aerial_pin": { columns: ["property_aerial_estimates.pin_lat", "property_aerial_estimates.pin_lng", "property_aerial_estimates.pinned_by", "property_aerial_estimates.pinned_at"] },
   "026_invites": { columns: ["users.invite_sent_at", "users.invite_error"] },
   "025_roofus_greeting": { columns: ["users.roofus_greeted_on", "users.roofus_voice"] },

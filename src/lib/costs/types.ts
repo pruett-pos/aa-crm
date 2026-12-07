@@ -66,6 +66,9 @@ export type ReceiptRow = ReceiptFields & {
   lines: ReceiptLine[];
 };
 
+/** Just enough of a receipt waiting for review for the home screen, badge and queue counts (no file, no lines). */
+export type ReviewSummary = Pick<ReceiptRow, "id" | "supplierName" | "invoiceNumber" | "totalCents" | "suggestedDivision" | "createdAt">;
+
 export type CostRow = CostPart & {
   id: string;
   receiptId: string;
@@ -113,6 +116,7 @@ export interface CostStore {
   /** Jobs a receipt is (or was) applied to: for who may open its file. */
   receiptJobIds(id: string): Promise<string[]>;
   receiptsToReview(): Promise<ReceiptRow[]>;
+  reviewSummaries(): Promise<ReviewSummary[]>;
 
   /** Inserts the receipt with its lines. With parts it is applied at once (and a bill is queued); without, it waits for review. */
   createReceipt(r: NewReceipt, parts: CostPart[], appliedBy: string | null): Promise<CreateResult>;

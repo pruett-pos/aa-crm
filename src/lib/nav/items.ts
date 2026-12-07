@@ -4,6 +4,7 @@ import { hasRole, type Role } from "../auth/roles.ts";
 import { canTakeLeads } from "../leads/logic.ts";
 import { canManagePayouts } from "../commission/logic.ts";
 import { canSeeQueues } from "../queues/selection.ts";
+import { canSeeReviewQueue } from "../costs/review-reminders.ts";
 import { reportsFor } from "../reports/access.ts";
 import { en } from "../../i18n/en.ts";
 
@@ -36,6 +37,7 @@ const CATALOG: Def[] = [
   def("leads", "/leads", en.nav.leads, canTakeLeads),
   def("review", "/leads/review", en.nav.review, canTakeLeads),
   def("queues", "/queues", en.queues.navLabel, (r) => canSeeQueues(r)),
+  def("receipts", "/receipts", en.receipts.navLabel, canSeeReviewQueue),
   def("schedule", "/schedule", en.nav.schedule, (r) => hasRole(r, SCHEDULE_ROLES)),
   def("commissions", "/commissions", en.nav.commissions, (r) => hasRole(r, COMMISSION_ROLES)),
   def("payouts", "/commissions/payouts", en.nav.payouts, canManagePayouts),
@@ -69,8 +71,23 @@ export function navFor(role: Role): NavModel {
  * zero. A reminder inside the CRM, never an email.
  */
 export function withMaterialListBadge(nav: NavModel, role: Role, count: number): NavModel {
-  if (role !== "estimator" || count <= 0) return nav;
-  const add = (i: NavItem): NavItem => (i.key === "home" ? { ...i, badge: { count, label: en.home.materialLists.badgeLabel(count) } } : i);
+  if (role !== "estimator") return nav;
+  return withBadge(nav, "home", count, en.home.materialLists.badgeLabel(count));
+}
+
+/**
+ * Put the number of receipts this person may review on their Receipts item (admin, accounting, Production Managers).
+ * Nothing at zero. A reminder inside the CRM, never an email.
+ */
+export function withReceiptBadge(nav: NavModel, role: Role, count: number): NavModel {
+  if (!canSeeReviewQueue(role)) return nav;
+  return withBadge(nav, "receipts", count, en.receipts.badgeLabel(count));
+}
+
+/** A count on one nav item, wherever it sits (sidebar, tab bar or More). Nothing at zero. */
+export function withBadge(nav: NavModel, key: string, count: number, label: string): NavModel {
+  if (count <= 0) return nav;
+  const add = (i: NavItem): NavItem => (i.key === key ? { ...i, badge: { count, label } } : i);
   return { tabs: nav.tabs.map(add), more: nav.more.map(add) };
 }
 

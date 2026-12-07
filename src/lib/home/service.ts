@@ -13,6 +13,8 @@ import {
 import type { AttentionData, HomeStore, OpenJobRow } from "./types.ts";
 import { homeReminders, type MaterialReminder } from "../production/material-reminders.ts";
 import type { OpenMaterialList } from "../workorders/types.ts";
+import { homeReceipts } from "../costs/review-reminders.ts";
+import type { ReviewSummary } from "../costs/types.ts";
 
 export type HomeDeps = {
   home: HomeStore;
@@ -23,6 +25,8 @@ export type HomeDeps = {
   aerialSummaries?: (jobIds: string[]) => Promise<Map<string, AerialSummary>>;
   /** Signed jobs whose material list is still open (WorkOrderStore.openMaterialLists). Optional: without it no reminders. */
   openMaterialLists?: () => Promise<OpenMaterialList[]>;
+  /** Supplier receipts waiting for review (CostStore.reviewSummaries). Optional: without it no receipt groups. */
+  receiptsToReview?: () => Promise<ReviewSummary[]>;
 };
 
 export type Appointment = ReturnType<typeof todaysAppointments>[number] & { aerial?: AerialSummary };
@@ -71,6 +75,10 @@ export async function loadHome(deps: HomeDeps, user: Pick<AuthUser, "id" | "role
         data.pmWaiting = filterWaitingOnPm(candidates, candidateFacts, actor, pmDivisions);
       }
       if (user.role === "admin" || pm) data.materialListsOverdue = homeReminders(await openLists(), actor, pmDivisions, now);
+      if ((user.role === "admin" || pm) && deps.receiptsToReview) {
+        const receipts = homeReceipts(await deps.receiptsToReview().catch(() => []), actor, pmDivisions, now);
+        if (pm) data.receiptsToReview = receipts; else data.receiptsOverdue = receipts;
+      }
       const groups = selectNeedsAttention({ role: user.role, userId: user.id }, data, now);
       const facts = await overview.getOverviews(listedJobIds(groups));
       return { kind: "attention", groups: attachNextSteps(groups, actor, facts, pmDivisions) };

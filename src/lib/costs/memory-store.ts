@@ -51,6 +51,10 @@ export class MemoryCostStore implements CostStore {
     return Promise.all(waiting.map(async (r) => (await this.receipt(r.id))!));
   }
 
+  async reviewSummaries() {
+    return (await this.receiptsToReview()).map(({ id, supplierName, invoiceNumber, totalCents, suggestedDivision, createdAt }) => ({ id, supplierName, invoiceNumber, totalCents, suggestedDivision, createdAt }));
+  }
+
   private addCosts(receiptId: string, parts: CostPart[], by: string | null) {
     for (const p of parts) this.costs.push({ ...p, id: this.id("c"), receiptId, status: "applied", appliedBy: by, voidReason: null, voidedBy: null, createdAt: new Date() });
     if (!this.billRows.has(receiptId)) this.billRows.set(receiptId, { receiptId, status: "waiting_for_quickbooks", requestId: this.id("req"), qboBillId: null, attempts: 0, lastError: null });

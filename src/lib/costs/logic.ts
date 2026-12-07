@@ -5,6 +5,7 @@ import {
   actualCostCents, actualMarginBps, costVarianceCents, receiptTotalsAddUp, splitAddsUp, splitReceiptParts, type Division,
 } from "../rules.ts";
 import { canReviewReceipt, costRights, type CostRights } from "./rights.ts";
+import { COST_KINDS } from "./types.ts";
 import type {
   CostActor, CostJob, CostKind, CostPart, CostRow, CostStore, ReceiptFields, ReceiptLine, ReceiptRow, Supplier,
 } from "./types.ts";
@@ -189,6 +190,26 @@ export async function applyReceipt(
     action: a.parts.length > 1 ? "cost.split" : "cost.applied", entityType: "cost_receipt", entityId: id,
     summary: `${a.parts.length > 1 ? "Split" : "Applied"} ${fields.supplierName} invoice ${fields.invoiceNumber} (${money(fields.totalCents)}): ${where}`,
     details: { parts: a.parts, agentSuggestion: r.suggestions[0] ?? null, agentConfidence: r.matchConfidence },
+  });
+}
+
+/** Settings > Costs: the QuickBooks expense account for each kind of cost. Admin only; audited. Blank clears it. */
+export async function setCostAccounts(store: CostStore, actor: CostActor, accounts: Partial<Record<CostKind, string>>, audit: Audit): Promise<void> {
+  if (actor.role !== "admin") throw new CostError("forbidden");
+  const before = await store.costAccounts();
+  const changed: Record<string, { from: string | null; to: string | null }> = {};
+  for (const kind of COST_KINDS) {
+    if (!(kind in accounts)) continue;
+    const to = (accounts[kind] ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+    const from = before[kind] ?? "";
+    if (to === from) continue;
+    await store.setCostAccount(kind, to, actor.id);
+    changed[kind] = { from: from || null, to: to || null };
+  }
+  if (Object.keys(changed).length === 0) return;
+  await audit(actor, {
+    action: "settings.cost_accounts_updated", entityType: "cost_kind_accounts", entityId: "all",
+    summary: `Changed the QuickBooks expense account for ${Object.keys(changed).join(", ")}`, details: { changed },
   });
 }
 

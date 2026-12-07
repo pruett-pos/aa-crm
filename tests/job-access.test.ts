@@ -18,7 +18,7 @@ const keys = (a: ReturnType<typeof jobAccess>) => a.tabs.map((t) => t.key);
 test("admin sees everything for a job in production", () => {
   const a = jobAccess(U("admin"), job(), [], []);
   assert.deepEqual([a.canView, a.canSeeCustomer, a.canSeeMoney], [true, true, true]);
-  assert.deepEqual(keys(a), ["scope", "contract", "production", "payments"]);
+  assert.deepEqual(keys(a), ["scope", "contract", "production", "payments", "costs"]);
 });
 
 test("the job's estimator sees money; another estimator sees nothing", () => {
@@ -38,10 +38,10 @@ test("crew leader: only their confirmed trade, no customer, no money, only the p
   assert.equal(jobAccess(U("crew_leader", "crew"), notConfirmed, [], []).canView, false);
 });
 
-test("production manager: their division from contract onward, no money", () => {
+test("production manager: their division from contract onward, no money except the job's Costs tab", () => {
   const a = jobAccess(U("production_manager", "pm"), job(), ["pm"], ["roofing"]);
   assert.deepEqual([a.canView, a.canSeeCustomer, a.canSeeMoney], [true, true, false]);
-  assert.deepEqual(keys(a), ["scope", "contract", "production"]);
+  assert.deepEqual(keys(a), ["scope", "contract", "production", "costs"]);
   assert.equal(jobAccess(U("production_manager", "pm"), job({ stage: "scope_presented", trades: [] }), ["pm"], ["roofing"]).canView, false, "before contract");
   assert.equal(jobAccess(U("production_manager", "pm2"), job(), [], ["gutters"]).canView, false, "another division");
 });

@@ -130,6 +130,14 @@ export function createPrismaCostStore(db: PrismaClient): CostStore {
       return Promise.all(rows.map(async (r) => row(r, await lines(r.id))));
     },
 
+    async reviewSummaries() {
+      const rows = await db.costReceipt.findMany({
+        where: { status: "needs_review" }, orderBy: { createdAt: "asc" }, take: 500,
+        select: { id: true, supplierName: true, invoiceNumber: true, totalCents: true, suggestedDivision: true, createdAt: true },
+      });
+      return rows.map((r) => ({ ...r, totalCents: Number(r.totalCents), suggestedDivision: (r.suggestedDivision as Division | null) ?? null }));
+    },
+
     async createReceipt(r: NewReceipt, parts: CostPart[], appliedBy): Promise<CreateResult> {
       const existing = await this.findReceipt(r.supplier, r.invoiceNumber);
       if (existing) return { ok: false, reason: "duplicate", existingId: existing.id };

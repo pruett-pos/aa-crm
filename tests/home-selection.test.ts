@@ -110,9 +110,10 @@ test("review queue is a count with a link, and an empty queue shows no items", (
 
 test("which groups each role gets (money groups never reach a Production Manager)", () => {
   const keys = (r: Role) => selectNeedsAttention(ctx(r), {}, NOW).map((g) => g.key);
-  assert.equal(keys("admin").length, 8);
+  assert.equal(keys("admin").length, 9);
+  assert.ok(keys("admin").includes("receiptsOverdue") && !keys("admin").includes("receiptsToReview"));
   assert.deepEqual(keys("accounting"), ["depositsDue", "invoicesPastDue", "depreciation", "staleJobs"]);
-  assert.deepEqual(keys("production_manager"), ["waitingOnYou", "materialListsOverdue", "staleJobs"]);
+  assert.deepEqual(keys("production_manager"), ["waitingOnYou", "receiptsToReview", "materialListsOverdue", "staleJobs"]);
   for (const r of ["csr", "estimator", "crew_leader"] as Role[]) assert.deepEqual(keys(r), []);
   for (const r of ROLES) assert.ok(r in GROUPS_BY_ROLE);
   const pm = GROUPS_BY_ROLE.production_manager as readonly string[];

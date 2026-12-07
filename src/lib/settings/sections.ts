@@ -15,6 +15,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: "products", href: "/settings/products", title: en.nav.products, description: d.products, show: admin },
   { key: "templates", href: "/settings/templates", title: en.nav.templates, description: d.templates, show: admin },
   { key: "aerial", href: "/settings/aerial", title: en.aerial.settings.title, description: d.aerial, show: admin },
+  { key: "costs", href: "/settings/costs", title: en.costs.settings.title, description: d.costs, show: admin },
   { key: "hover", href: "/settings/hover", title: en.nav.hover, description: d.hover, show: admin },
   { key: "audit", href: "/settings/audit", title: en.nav.audit, description: d.audit, show: admin },
   { key: "me", href: "/settings/me", title: en.nav.mySettings, description: d.me, show: () => true },

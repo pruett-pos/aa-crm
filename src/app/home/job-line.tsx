@@ -10,10 +10,10 @@ export function nextLine(step: NextStep | null | undefined): string | null {
 }
 
 /** One job in a list: the whole row is a single tap target that opens the job overview. */
-export function JobLine(props: { href: string; title: string; subtitle?: string | null; note?: string | null; stage?: string | null; step?: NextStep | null }) {
+export function JobLine(props: { href: string; title: string; subtitle?: string | null; note?: string | null; stage?: string | null; step?: NextStep | null; flagged?: boolean }) {
   const next = nextLine(props.step);
   return (
-    <Link href={props.href} className="job-row home-item">
+    <Link href={props.href} className={props.flagged ? "job-row home-item flagged" : "job-row home-item"}>
       <span className="home-item-main">
         <strong>{props.title}</strong>
         {props.stage && <StageBadge stage={props.stage} />}

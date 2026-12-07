@@ -46,8 +46,8 @@ export function CrewCard({ card, t }: { card: Card; t: CrewStrings }) {
             <ul className="plain">
               {tr.materials.map((m, i) => (
                 <li key={i}>
-                  <strong>{m.quantity} {m.unit}</strong> {m.description}
-                  {" · "}{m.color ?? <span className="warn">{t.job.noColor}</span>}
+                  <strong>{m.quantity} {m.unit}</strong> {m.description}{m.sku && <span className="muted"> ({m.sku})</span>}
+                  {m.needsPick ? <>{" · "}<span className="warn">{t.job.noColor}</span></> : m.color && <>{" · "}{m.color}</>}
                   {m.specialOrder && <span className="badge"> {t.job.specialOrder}</span>}
                 </li>
               ))}

@@ -1,6 +1,6 @@
 import type { AuthUser } from "../auth/store.ts";
 import { canReadScopes, canWriteScopes, toView, type ScopeView } from "./service.ts";
-import type { ScopeStore } from "./types.ts";
+import type { FamilyEntry, ScopeStore } from "./types.ts";
 
 export type CatalogItem = { id: string; name: string; unit: string; specialOrder: boolean; retailCents: number; costCents?: number | null; active?: boolean };
 
@@ -13,6 +13,8 @@ export type ScopePageData =
       canEdit: boolean;
       /** The products this job's scopes already use, for people who can edit (they may see cost). New ones come from product search. */
       products: CatalogItem[];
+      /** The product families this job's scopes already use (any color), for the same people. */
+      families: FamilyEntry[];
       scopes: ScopeView[];
       /** The trades on this job, in order. */
       divisions: string[];
@@ -32,9 +34,10 @@ export async function loadScopeData(store: ScopeStore, user: AuthUser, jobId: st
   const canEdit = canWriteScopes(user, job);
   // A Production Manager only sees the trades they manage.
   const pmDivisions = user.role === "production_manager" ? await store.divisionsManagedBy(user.id) : null;
-  const [allScopes, catalog, summary] = await Promise.all([
+  const [allScopes, catalog, families, summary] = await Promise.all([
     store.listScopes(job.id),
     canEdit ? store.listProducts() : Promise.resolve([]),
+    canEdit ? store.listFamilies() : Promise.resolve([]),
     store.listJobs().then((js) => js.find((j) => j.id === job.id)),
   ]);
   return {
@@ -50,6 +53,7 @@ export async function loadScopeData(store: ScopeStore, user: AuthUser, jobId: st
     products: catalog.filter((p) => allScopes.some((s) => s.items.some((i) => i.productId === p.id))).map((p) => ({
       id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents, costCents: p.costCents ?? null, active: p.active !== false,
     })),
+    families: families.filter((f) => allScopes.some((s) => s.items.some((i) => i.familyId === f.id))),
     divisions: pmDivisions ? job.divisions.filter((d) => pmDivisions.includes(d)) : job.divisions,
     scopes: allScopes.filter((s) => !pmDivisions || pmDivisions.includes(s.division)).map((s) => toView(s, user.role, {
       isOwnJobEstimator: job.estimatorId === user.id, estimatorOwnTruck,

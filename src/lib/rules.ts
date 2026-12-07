@@ -188,6 +188,23 @@ export function materialUnitCostCents(p: { retailCents: number; costCents?: numb
   return p.costCents !== null && p.costCents !== undefined ? p.costCents : pruettPriceCents(p.retailCents);
 }
 
+/**
+ * What one unit of a product family ("one product in several colors") costs A&A when the scope is priced: the HIGHEST
+ * current cost among its active members, so the scope is never under-priced whichever color is picked after signing.
+ * Inactive members are ignored. Null when no member is active: the family can't be priced (or sold) any more.
+ */
+export function familyUnitCostCents(
+  members: readonly { retailCents: number; costCents?: number | null; active?: boolean }[],
+): number | null {
+  let max: number | null = null;
+  for (const m of members) {
+    if (m.active === false) continue;
+    const c = materialUnitCostCents(m);
+    if (max === null || c > max) max = c;
+  }
+  return max;
+}
+
 // ---------- Inspections ----------
 export const CONDITION_REPORT_PRICE_CENTS = 24_900; // $249
 

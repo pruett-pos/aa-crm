@@ -13,7 +13,7 @@ type Wire = Omit<Template, "createdAt" | "updatedAt" | "promotedAt"> & { created
 
 /** What the form holds: numbers as typed text, turned into the API's shape on save. */
 type LineForm = {
-  tier: Tier | null; enabled: boolean; kind: LineKind; productId: string | null; description: string; unit: string; rate: string;
+  tier: Tier | null; enabled: boolean; kind: LineKind; productId: string | null; familyId: string | null; description: string; unit: string; rate: string;
   qtyMode: QtyMode; measureKey: AutoSpec["measureKey"]; factor: string; factorOp: AutoSpec["factorOp"]; waste: string; rounding: AutoSpec["rounding"]; fixedQty: string;
 };
 type Form = { id: string | null; company: boolean; name: string; division: string; tiered: boolean; notes: string; ballparkDefault: boolean; lines: LineForm[] };
@@ -24,12 +24,12 @@ const errText = (code?: string) => t.errors[code ?? ""] ?? t.errors.generic;
 const numText = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
 
 const newLine = (kind: LineKind): LineForm => ({
-  tier: null, enabled: true, kind, productId: null, description: "", unit: kind === "material" ? "" : "ea", rate: "",
+  tier: null, enabled: true, kind, productId: null, familyId: null, description: "", unit: kind === "material" ? "" : "ea", rate: "",
   qtyMode: kind === "material" ? "measure" : "site", measureKey: "roof_squares", factor: "1", factorOp: kind === "material" ? "covers" : "per",
   waste: "0", rounding: kind === "material" ? "up" : "two_decimals", fixedQty: "",
 });
 const lineForm = (l: TemplateLine): LineForm => ({
-  tier: l.tier, enabled: l.enabled, kind: l.kind, productId: l.productId, description: l.description ?? "", unit: l.unit ?? "",
+  tier: l.tier, enabled: l.enabled, kind: l.kind, productId: l.productId, familyId: l.familyId ?? null, description: l.description ?? "", unit: l.unit ?? "",
   rate: l.unitCostCents === null ? "" : (l.unitCostCents / 100).toFixed(2), qtyMode: l.qtyMode,
   measureKey: l.auto?.measureKey ?? "roof_squares", factor: numText(l.auto?.factor ?? 1), factorOp: l.auto?.factorOp ?? "per",
   waste: numText((l.auto?.wasteBps ?? 0) / 100), rounding: l.auto?.rounding ?? "up", fixedQty: numText(l.fixedQty),
@@ -47,7 +47,8 @@ function body(f: Form) {
     company: f.company, name: f.name, division: f.division, tiered: f.tiered, notes: f.notes || null, ballparkDefault: f.ballparkDefault,
     lines: f.lines.map((l) => ({
       tier: f.tiered ? l.tier : null, enabled: l.enabled, kind: l.kind,
-      productId: l.kind === "material" ? l.productId : null,
+      productId: l.kind === "material" && !l.familyId ? l.productId : null,
+      familyId: l.kind === "material" ? l.familyId : null,
       description: l.kind === "material" ? null : l.description,
       unit: l.kind === "material" ? null : l.unit,
       unitCostCents: l.kind === "material" ? null : (n(l.rate) === null ? null : Math.round(Number(l.rate) * 100)),
@@ -167,10 +168,16 @@ export function TemplatesClient({ initial, products, me }: { initial: Wire[]; pr
                   <td>
                     <span className="muted small-text">{en.scope.kindLabels[l.kind]}</span>
                     {l.kind === "material" ? (
-                      readOnly ? <div>{l.productId ? known[l.productId]?.name ?? "?" : "-"}</div> : (
+                      readOnly ? <div>{l.familyId ? `${known[l.familyId]?.name ?? "?"} · ${en.productSearch.anyColor}` : l.productId ? known[l.productId]?.name ?? "?" : "-"}</div> : (
                         <ProductPicker label={en.scope.product} allowInactive={isAdmin}
-                          selectedLabel={l.productId && known[l.productId] ? `${known[l.productId].name} (${known[l.productId].unit})` : ""}
-                          onPick={(p) => { setKnown((k) => ({ ...k, [p.id]: { id: p.id, name: p.name, unit: p.unit, active: p.active } })); setLine(i, { productId: p.id }); }} />
+                          families
+                          selectedLabel={l.familyId && known[l.familyId]
+                            ? `${known[l.familyId].name} (${known[l.familyId].unit}) · ${en.productSearch.anyColor}`
+                            : l.productId && known[l.productId] ? `${known[l.productId].name} (${known[l.productId].unit})` : ""}
+                          onPick={(p) => {
+                            setKnown((k) => ({ ...k, [p.id]: { id: p.id, name: p.name, unit: p.unit, active: p.active } }));
+                            setLine(i, p.kind === "family" ? { familyId: p.id, productId: null } : { productId: p.id, familyId: null });
+                          }} />
                       )
                     ) : (
                       <div className="row">

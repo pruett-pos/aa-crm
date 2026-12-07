@@ -86,7 +86,9 @@ const KINDS: LineKind[] = ["material", "labor", "misc"];
 const MODES: QtyMode[] = ["measure", "fixed", "site"];
 
 /** Clean and check a template. Throws invalid_template with what is wrong, naming the line. */
-export function validateTemplate(input: TemplateInput, knownProductIds: ReadonlySet<string>, opts: { company: boolean }): TemplateInput {
+export function validateTemplate(
+  input: TemplateInput, knownProductIds: ReadonlySet<string>, opts: { company: boolean; knownFamilyIds?: ReadonlySet<string> },
+): TemplateInput {
   const bad = (m: string): never => { throw new TemplateError("invalid_template", m); };
   const name = (input.name ?? "").trim().replace(/\s+/g, " ");
   if (name.length < 1 || name.length > 120) bad("The name should be 1 to 120 characters");
@@ -103,8 +105,13 @@ export function validateTemplate(input: TemplateInput, knownProductIds: Readonly
     if (!KINDS.includes(l.kind)) at("unknown line type");
     if (!MODES.includes(l.qtyMode)) at("pick how the quantity is worked out");
     const tier: Tier | null = tiered && l.tier !== null ? ((TIERS as readonly string[]).includes(l.tier) ? l.tier : at("unknown package tier")) : null;
-    let productId: string | null = null, description: string | null = null, unit: string | null = null, unitCostCents: number | null = null;
-    if (l.kind === "material") {
+    let productId: string | null = null, familyId: string | null = null, description: string | null = null, unit: string | null = null, unitCostCents: number | null = null;
+    if (l.kind === "material" && l.familyId) {
+      // A product family (any color): the template never carries a color.
+      if (l.productId) at("pick a product or a product family, not both");
+      if (!opts.knownFamilyIds?.has(l.familyId)) at("pick a product from the catalog");
+      familyId = l.familyId;
+    } else if (l.kind === "material") {
       if (!l.productId || !knownProductIds.has(l.productId)) at("pick a product from the catalog");
       productId = l.productId;
     } else {
@@ -124,7 +131,7 @@ export function validateTemplate(input: TemplateInput, knownProductIds: Readonly
       if (typeof l.fixedQty !== "number" || !Number.isFinite(l.fixedQty) || l.fixedQty <= 0 || l.fixedQty > MAX_FIXED_QTY) at("enter a quantity above 0");
       fixedQty = Math.round(l.fixedQty! * 100) / 100;
     }
-    return { tier, sortOrder: (i + 1) * 10, enabled: l.enabled !== false, kind: l.kind, productId, description, unit, unitCostCents, qtyMode: l.qtyMode, auto, fixedQty };
+    return { tier, sortOrder: (i + 1) * 10, enabled: l.enabled !== false, kind: l.kind, productId, familyId, description, unit, unitCostCents, qtyMode: l.qtyMode, auto, fixedQty };
   });
   return { name, division: input.division, tiered, notes, ballparkDefault, lines };
 }
@@ -133,12 +140,16 @@ export function validateTemplate(input: TemplateInput, knownProductIds: Readonly
 export type AuditFn = (entry: { action: string; entityId: string; summary: string; details?: Record<string, unknown> }) => Promise<void>;
 /** The packages that use a template (see package-service.ts); a used template can't be deleted or moved to another trade. */
 export type PackagesUsing = { usingTemplate(templateId: string): Promise<{ id: string; name: string; ownerId: string | null }[]> };
-type Deps = { store: TemplateStore; productIds: () => Promise<ReadonlySet<string>>; audit: AuditFn; packages: PackagesUsing };
+type Deps = {
+  store: TemplateStore; productIds: () => Promise<ReadonlySet<string>>; audit: AuditFn; packages: PackagesUsing;
+  /** Product families a line may point at (none when absent). */
+  familyIds?: () => Promise<ReadonlySet<string>>;
+};
 
 /** `company`: only admins. Otherwise a personal template for this admin or estimator. */
 export async function createTemplate(d: Deps, u: AuthUser, input: TemplateInput, company: boolean, source: string | null = null): Promise<Template> {
   if (!usesTemplates(u) || (company && u.role !== "admin")) throw new TemplateError("forbidden");
-  const clean = validateTemplate(input, await d.productIds(), { company });
+  const clean = validateTemplate(input, await d.productIds(), { company, knownFamilyIds: await d.familyIds?.() });
   const t = await d.store.create({ ...clean, ownerId: company ? null : u.id, createdBy: u.id, source });
   await d.audit({ action: "template.created", entityId: t.id, summary: `Created ${company ? "company" : "personal"} template "${t.name}" (${t.division})`, details: { lines: t.lines.length } });
   return t;
@@ -147,7 +158,7 @@ export async function createTemplate(d: Deps, u: AuthUser, input: TemplateInput,
 export async function updateTemplate(d: Deps, u: AuthUser, id: string, input: TemplateInput): Promise<Template> {
   const cur = await getTemplate(d.store, u, id);
   if (!canEditTemplate(u, cur)) throw new TemplateError("forbidden");
-  const clean = validateTemplate(input, await d.productIds(), { company: cur.ownerId === null });
+  const clean = validateTemplate(input, await d.productIds(), { company: cur.ownerId === null, knownFamilyIds: await d.familyIds?.() });
   if (clean.division !== cur.division) {
     const used = await templateInUseMessage(d.packages, u, id, "trade");
     if (used) throw new TemplateError("in_use", used);
@@ -211,7 +222,8 @@ export async function saveScopeAsTemplate(
   const tiered = scopes.length > 1;
   const lines: TemplateLineInput[] = scopes.flatMap((s) => s.items.map((i) => ({
     tier: tiered ? s.tier : null, sortOrder: 0, enabled: true, kind: i.kind,
-    productId: i.kind === "material" ? i.productId : null,
+    productId: i.kind === "material" && !i.familyId ? i.productId : null,
+    familyId: i.kind === "material" ? i.familyId ?? null : null,
     description: i.kind === "material" ? null : i.description,
     unit: i.kind === "material" ? null : i.unit ?? "ea",
     unitCostCents: i.kind === "material" ? null : i.unitCostCents,

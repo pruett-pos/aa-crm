@@ -3,7 +3,7 @@ import { STAGES, depositRequiredCents, type Stage } from "../rules.ts";
 export type SelectableScope = {
   saleCents: number;
   costCents: number;
-  items: { kind: string; productId: string | null }[];
+  items: { kind: string; productId: string | null; familyId?: string | null }[];
 };
 
 /** What the job carries once packages are chosen: the sum over every trade's chosen package. */
@@ -36,12 +36,14 @@ export function validateSelectable(scope: SelectableScope, currentStage: Stage |
  * chosen package forces it.
  */
 export function combineSelections(
+  /** Special-order product ids, plus the ids of families with any special-order active color. */
   selected: (SelectableScope & { division: string })[], specialOrderProductIds: Set<string>,
 ): Combined {
   const contractCents = selected.reduce((s, x) => s + x.saleCents, 0);
   const costCents = selected.reduce((s, x) => s + x.costCents, 0);
   const hasSpecialOrder = selected.some((x) =>
-    x.items.some((i) => i.kind === "material" && i.productId !== null && specialOrderProductIds.has(i.productId)));
+    x.items.some((i) => i.kind === "material" && (
+      (i.productId !== null && specialOrderProductIds.has(i.productId)) || (!!i.familyId && specialOrderProductIds.has(i.familyId)))));
   return {
     contractCents, costCents, hasSpecialOrder,
     depositRequiredCents: depositRequiredCents(contractCents, hasSpecialOrder),

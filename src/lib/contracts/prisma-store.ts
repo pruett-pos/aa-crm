@@ -26,8 +26,9 @@ const bytes = (u: Uint8Array) => Buffer.from(u) as unknown as Uint8Array<ArrayBu
 type Tx = Pick<PrismaClient, "job" | "scope" | "product">;
 
 async function specialIds(c: Pick<PrismaClient, "product">): Promise<Set<string>> {
-  const rows = await c.product.findMany({ where: { specialOrder: true }, select: { id: true } });
-  return new Set(rows.map((r) => r.id));
+  // A family counts as special order when any of its active colors is (the color is only picked after signing).
+  const rows = await c.product.findMany({ where: { specialOrder: true }, select: { id: true, familyId: true, active: true } });
+  return new Set([...rows.map((r) => r.id), ...rows.filter((r) => r.active && r.familyId).map((r) => r.familyId!)]);
 }
 
 /**

@@ -47,6 +47,7 @@ export async function loadAerialPanel(job: AerialJob): Promise<AerialPanelView> 
     prices = ballpark({
       estimate: { roofAreaSqft: estimate.roofAreaSqft, rawAreaSqft: estimate.rawAreaSqft, segments: estimate.segments ?? [], segmentCount: estimate.segmentCount ?? 0 },
       settings, template: await getTemplateStore().ballparkTemplate(), products: await getScopeStore().listProducts(),
+      families: await getScopeStore().listFamilies(),
     });
   }
   return { propertyId: job.propertyId, state: panelState(estimate, settings.enabled), estimate, ballpark: prices };

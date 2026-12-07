@@ -33,9 +33,13 @@ export function workOrderText(d: WorkOrderPdfData): { heading: string; lines: st
     if (t.note) lines.push(`    Note: ${t.note}`);
   });
   lines.push("");
-  bold.add(lines.length); lines.push("Materials and colors");
+  bold.add(lines.length); lines.push("Material list");
   if (d.materials.length === 0) lines.push("None on the signed scope.");
-  for (const m of d.materials) lines.push(`${m.description} - ${qty(m.quantity)} ${m.unit} - ${m.color ?? "color not chosen yet"}`);
+  for (const m of d.materials) {
+    const name = `${m.description}${m.sku ? ` (SKU ${m.sku})` : ""}`;
+    const extra = m.needsPick ? " - color SKU not picked yet" : m.color ? ` - ${m.color}` : "";
+    lines.push(`${name} - ${qty(m.quantity)} ${m.unit}${extra}`);
+  }
   return { heading: "A&A Exterior Group - Work order", lines, boldLines: bold };
 }
 

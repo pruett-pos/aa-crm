@@ -5,7 +5,7 @@ import {
 import { can, type Role } from "../auth/roles.ts";
 import type { AuthUser } from "../auth/store.ts";
 import {
-  TIERS, type ComputedItem, type ComputedScope, type JobAccess, type Product,
+  TIERS, type ComputedItem, type ComputedScope, type FamilyEntry, type JobAccess, type Product,
   type ScopeInput, type StoredScope,
 } from "./types.ts";
 import { autoSpecProblem, cleanAutoSpec, type AutoSpec } from "../estimating/templates.ts";
@@ -28,7 +28,7 @@ const MAX_UNIT_COST_CENTS = 100_000_000; // $1M per unit is surely a typo
  * Validate the estimator's input and compute every price on the server.
  * Materials cost the Pruett Builder price; customer price comes from the target margin.
  */
-export function computeScope(input: ScopeInput, catalog: Product[], jobDivisions: readonly Division[]): ComputedScope {
+export function computeScope(input: ScopeInput, catalog: Product[], jobDivisions: readonly Division[], families: readonly FamilyEntry[] = []): ComputedScope {
   if (!(TIERS as readonly string[]).includes(input.tier)) throw new ScopeInputError("Unknown package tier");
   if (!jobDivisions.includes(input.division)) throw new ScopeInputError("That trade isn't on this job");
   if (!input.title.trim()) throw new ScopeInputError("Title is required");
@@ -39,13 +39,25 @@ export function computeScope(input: ScopeInput, catalog: Product[], jobDivisions
   if (input.items.length > MAX_ITEMS) throw new ScopeInputError("Too many lines");
 
   const byId = new Map(catalog.map((p) => [p.id, p]));
+  const familyById = new Map(families.map((f) => [f.id, f]));
   const items: ComputedItem[] = input.items.map((it, i) => {
     if (!(it.quantity > 0) || it.quantity > MAX_QUANTITY) throw new ScopeInputError(`Line ${i + 1}: quantity must be above 0`);
     let unitCostCents: number;
     let description: string;
     let productId: string | null = null;
+    let familyId: string | null = null;
     let unit: string | null = null;
-    if (it.kind === "material") {
+    if (it.kind === "material" && it.familyId) {
+      // A product family: the customer's scope names the product without a color; priced at the dearest active color.
+      if (it.productId) throw new ScopeInputError(`Line ${i + 1}: pick a product or a product family, not both`);
+      const f = familyById.get(it.familyId);
+      if (!f) throw new ScopeInputError(`Line ${i + 1}: pick a product from the catalog`);
+      if (!f.usable || f.costCents === null) throw new ScopeInputError(`Line ${i + 1}: no color of "${f.name}" is sold any more`);
+      familyId = f.id;
+      description = f.name;
+      unitCostCents = f.costCents;
+      unit = f.unit;
+    } else if (it.kind === "material") {
       const p = it.productId ? byId.get(it.productId) : undefined;
       if (!p) throw new ScopeInputError(`Line ${i + 1}: pick a product from the catalog`);
       productId = p.id;
@@ -70,10 +82,11 @@ export function computeScope(input: ScopeInput, catalog: Product[], jobDivisions
       auto = cleanAutoSpec(it.auto);
     }
     return {
-      kind: it.kind, sortOrder: i, productId, description,
+      kind: it.kind, sortOrder: i, productId, ...(familyId ? { familyId } : {}), description,
       quantity: it.quantity, unitCostCents,
       unitPriceCents: priceForTargetMarginCents(unitCostCents, input.targetMarginBps),
-      color: it.color?.trim() || null, unit,
+      // A family line never carries a color: the exact color SKU is picked after signing.
+      color: familyId ? null : it.color?.trim() || null, unit,
       auto, manual: auto !== null && it.manual === true,
     };
   });
@@ -116,6 +129,8 @@ export type ScopeView = {
   items: {
     kind: ComputedItem["kind"]; description: string; quantity: number;
     unitPriceCents: number; color: string | null; productId: string | null; unit: string | null;
+    /** A product family line (any color): the color SKU is picked after signing. */
+    familyId: string | null;
     unitCostCents?: number;
     /** Lines filled from a template: the formula, and whether the quantity was typed over. No money here. */
     auto: AutoSpec | null; manual: boolean;
@@ -141,7 +156,7 @@ export function toView(
     id: scope.id, division: scope.division, selected: scope.selected, tier: scope.tier, title: scope.title, saleCents: scope.saleCents,
     items: scope.items.map((i) => ({
       kind: i.kind, description: i.description, quantity: i.quantity,
-      unitPriceCents: i.unitPriceCents, color: i.color, productId: i.productId, unit: i.unit ?? null,
+      unitPriceCents: i.unitPriceCents, color: i.color, productId: i.productId, unit: i.unit ?? null, familyId: i.familyId ?? null,
       auto: i.auto ?? null, manual: i.manual === true,
       ...(showMargin ? { unitCostCents: i.unitCostCents } : {}),
     })),

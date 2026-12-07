@@ -13,6 +13,7 @@ const Line = z.object({
   enabled: z.boolean().default(true),
   kind: z.enum(["material", "labor", "misc"]),
   productId: z.string().max(64).nullable().default(null),
+  familyId: z.string().max(64).nullable().default(null),
   description: z.string().max(400).nullable().default(null),
   unit: z.string().max(20).nullable().default(null),
   unitCostCents: z.number().int().nullable().default(null),

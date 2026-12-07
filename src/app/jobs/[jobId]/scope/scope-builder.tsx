@@ -8,6 +8,7 @@ import { can, type Role } from "@/lib/auth/roles.ts";
 import { computeScope } from "@/lib/scopes/service.ts";
 import type { ScopeView } from "@/lib/scopes/service.ts";
 import type { CatalogItem } from "@/lib/scopes/load.ts";
+import type { FamilyEntry } from "@/lib/scopes/types.ts";
 import { TIERS, type LineKind, type ScopeItemInput, type Tier } from "@/lib/scopes/types.ts";
 import { Stepper } from "./stepper.tsx";
 import { ProductPicker } from "@/app/components/product-picker.tsx";
@@ -22,7 +23,7 @@ import type { Measurements } from "@/lib/measurements/types.ts";
  * `manual`: the estimator typed over that quantity (kept when measurements change). `site`: "enter on site" (no default).
  */
 type Line = {
-  kind: LineKind; productId: string; description: string; quantity: string; unitCost: string; color: string; unit: string;
+  kind: LineKind; productId: string; familyId: string; description: string; quantity: string; unitCost: string; color: string; unit: string;
   auto: AutoSpec | null; manual: boolean; site: boolean;
 };
 type Draft = { title: string; targetPct: string; lines: Line[] };
@@ -38,7 +39,7 @@ function draftFrom(view: ScopeView | undefined, tier: Tier): Draft {
     title: view.title,
     targetPct: String((view.targetMarginBps ?? SCOPE_DEFAULT_TARGET_MARGIN_BPS) / 100),
     lines: view.items.map((i) => ({
-      kind: i.kind, productId: i.productId ?? "", description: i.kind === "material" ? "" : i.description,
+      kind: i.kind, productId: i.productId ?? "", familyId: i.familyId ?? "", description: i.kind === "material" ? "" : i.description,
       quantity: String(i.quantity), unitCost: i.kind === "material" ? "" : ((i.unitCostCents ?? 0) / 100).toFixed(2),
       color: i.color ?? "", unit: i.kind === "material" ? "" : i.unit ?? "",
       auto: i.auto ?? null, manual: i.manual === true, site: false,
@@ -49,7 +50,7 @@ function draftFrom(view: ScopeView | undefined, tier: Tier): Draft {
 /** A line from "Start from template" as the builder holds it. A blank quantity stays blank. */
 function lineFromTemplate(i: DraftLine): Line {
   return {
-    kind: i.kind, productId: i.productId ?? "", description: i.kind === "material" ? "" : i.description ?? "",
+    kind: i.kind, productId: i.productId ?? "", familyId: i.familyId ?? "", description: i.kind === "material" ? "" : i.description ?? "",
     quantity: i.quantity === null ? "" : String(i.quantity), unitCost: i.kind === "material" ? "" : ((i.unitCostCents ?? 0) / 100).toFixed(2),
     color: "", unit: i.kind === "material" ? "" : i.unit ?? "", auto: i.auto, manual: false, site: i.status === "enter_on_site",
   };
@@ -60,9 +61,10 @@ function toInput(d: Draft): { targetMarginBps: number; items: ScopeItemInput[] }
     targetMarginBps: Math.round(parseFloat(d.targetPct) * 100),
     items: d.lines.map((l) => ({
       kind: l.kind,
-      ...(l.kind === "material" && l.color.trim() ? { color: l.color.trim() } : {}),
+      // A family line never carries a color: the color SKU is picked after signing.
+      ...(l.kind === "material" && !l.familyId && l.color.trim() ? { color: l.color.trim() } : {}),
       ...(l.kind === "material"
-        ? { productId: l.productId }
+        ? (l.familyId ? { familyId: l.familyId } : { productId: l.productId })
         : { description: l.description, unitCostCents: Math.round(parseFloat(l.unitCost || "0") * 100), ...(l.unit.trim() ? { unit: l.unit.trim() } : {}) }),
       quantity: parseFloat(l.quantity),
       ...(l.auto ? { auto: l.auto, manual: l.manual } : {}),
@@ -72,6 +74,8 @@ function toInput(d: Draft): { targetMarginBps: number; items: ScopeItemInput[] }
 
 export function ScopeBuilder(props: {
   jobId: string; canEdit: boolean; role: Role; products: CatalogItem[];
+  /** Product families this job's scopes use (any color). New ones come from product search. */
+  families: FamilyEntry[];
   initial: ScopeView[]; commissionOwnTruck: boolean | null;
   /** The trades on this job, in order. */
   divisions: string[];
@@ -99,6 +103,8 @@ export function ScopeBuilder(props: {
   // Products the preview can price: the ones this job already uses, plus every product picked from search.
   const [known, setKnown] = useState<Record<string, CatalogItem>>(() => Object.fromEntries(products.map((p) => [p.id, p])));
   const knownList = useMemo(() => Object.values(known), [known]);
+  const [knownFamilies, setKnownFamilies] = useState<Record<string, FamilyEntry>>(() => Object.fromEntries(props.families.map((f) => [f.id, f])));
+  const familyList = useMemo(() => Object.values(knownFamilies), [knownFamilies]);
   const [savedMap, setSavedMap] = useState<Record<string, ScopeView>>(() =>
     Object.fromEntries(props.initial.map((s) => [keyOf(s.division, s.tier), s])));
   const saved = savedMap[key];
@@ -117,7 +123,7 @@ export function ScopeBuilder(props: {
     update({ lines: draft.lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) });
   const addLine = (kind: LineKind) =>
     update({ lines: [...draft.lines, {
-      kind, productId: "", description: "", unitCost: "", color: "", unit: "", auto: null, manual: false, site: false,
+      kind, productId: "", familyId: "", description: "", unitCost: "", color: "", unit: "", auto: null, manual: false, site: false,
       quantity: kind === "material" && division === "roofing" && defaultSquares !== null && !draft.lines.some((l) => l.kind === "material") ? String(defaultSquares) : "1",
     }] });
 
@@ -127,12 +133,12 @@ export function ScopeBuilder(props: {
     try {
       return computeScope(
         { division, tier, title: draft.title || "x", ...toInput(draft) },
-        knownList.map((p) => ({ ...p, sku: "" })), [division],
+        knownList.map((p) => ({ ...p, sku: "" })), [division], familyList,
       );
     } catch {
       return null;
     }
-  }, [canEdit, draft, tier, division, knownList]);
+  }, [canEdit, draft, tier, division, knownList, familyList]);
 
   const [saveError, setSaveError] = useState<string | null>(null);
   /** Save one package (by key). Returns whether it worked. */
@@ -175,6 +181,7 @@ export function ScopeBuilder(props: {
   const [tmplMsg, setTmplMsg] = useState<{ ok: boolean; text: string; left?: string[] } | null>(null);
   function addFromTemplate(r: FillResult) {
     setKnown((k) => ({ ...k, ...Object.fromEntries(r.products.map((p) => [p.id, p])) }));
+    setKnownFamilies((k) => ({ ...k, ...Object.fromEntries(r.families.map((f) => [f.id, f])) }));
     setDrafts((ds) => {
       const next = { ...ds };
       for (const t of r.tiers) {
@@ -346,11 +353,18 @@ export function ScopeBuilder(props: {
                   <tr key={i}>
                     <td>
                       {l.kind === "material" ? (
-                        <ProductPicker label={en.scope.product} allowInactive={role === "admin"}
-                          selectedLabel={known[l.productId] ? `${known[l.productId].name} (${known[l.productId].unit})` : ""}
+                        <ProductPicker label={en.scope.product} allowInactive={role === "admin"} families
+                          selectedLabel={l.familyId
+                            ? (knownFamilies[l.familyId] ? `${knownFamilies[l.familyId].name} (${knownFamilies[l.familyId].unit}) · ${en.productSearch.anyColor}` : "")
+                            : known[l.productId] ? `${known[l.productId].name} (${known[l.productId].unit})` : ""}
                           onPick={(p) => {
+                            if (p.kind === "family") {
+                              setKnownFamilies((k) => ({ ...k, [p.id]: { id: p.id, name: p.name, unit: p.unit, costCents: p.costCents ?? null, usable: true, specialOrder: p.specialOrder, members: [] } }));
+                              setLine(i, { familyId: p.id, productId: "", color: "" });
+                              return;
+                            }
                             setKnown((k) => ({ ...k, [p.id]: { id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents, costCents: p.costCents ?? null, active: p.active } }));
-                            setLine(i, { productId: p.id });
+                            setLine(i, { productId: p.id, familyId: "" });
                           }} />
                       ) : (
                         <input aria-label={en.scope.description} placeholder={en.scope.kindLabels[l.kind]} value={l.description}
@@ -358,14 +372,15 @@ export function ScopeBuilder(props: {
                       )}
                     </td>
                     <td>
-                      {l.kind === "material" && (
+                      {l.kind === "material" && l.familyId && <span className="muted small-text">{en.scope.colorAfterSigning}</span>}
+                      {l.kind === "material" && !l.familyId && (
                         <input aria-label={en.production.colColor} placeholder={en.production.colorPlaceholder} maxLength={60}
                           value={l.color} onChange={(e) => setLine(i, { color: e.target.value })} />
                       )}
                     </td>
                     <td>
                       <Stepper label={en.scope.quantity} value={l.quantity} step={l.unit === "sq" || l.kind === "material" ? 0.5 : 1} onChange={(v) => setLine(i, { quantity: v, manual: l.auto ? true : l.manual })} />
-                      <QtyNote line={l} latest={latest} unit={l.kind === "material" ? known[l.productId]?.unit ?? null : l.unit || null}
+                      <QtyNote line={l} latest={latest} unit={l.kind === "material" ? (l.familyId ? knownFamilies[l.familyId]?.unit : known[l.productId]?.unit) ?? null : l.unit || null}
                         onReset={(q) => setLine(i, { quantity: String(q), manual: false })} />
                       {l.kind !== "material" && (
                         <input aria-label={en.scope.unitLabel} placeholder="ea" maxLength={8} size={4} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} />

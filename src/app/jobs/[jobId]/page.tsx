@@ -26,6 +26,8 @@ import { companyCamLinks, hoverLinks } from "@/lib/links/open.ts";
 import { OpenLinksButtons } from "./open-links.tsx";
 import { AdvanceButton } from "./advance-button.tsx";
 import { JobTypeButtons } from "./job-type-buttons.tsx";
+import { jobReminders } from "@/lib/production/material-reminders.ts";
+import { MaterialListBanner } from "@/app/material-list-reminder.tsx";
 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -65,12 +67,17 @@ export default async function JobOverviewPage({ params }: { params: Promise<{ jo
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress)}`;
   const telUrl = job.customer.phone ? `tel:${job.customer.phone.replace(/[^\d+]/g, "")}` : null;
   const contract = job.contractCents;
+  // "Material list needed - N items" for admin and the job's own estimator (jobReminders decides who), never an email.
+  const listReminder = ["admin", "estimator"].includes(user.role)
+    ? jobReminders((await getWorkOrderStore().openMaterialLists().catch(() => [])).filter((r) => r.jobId === job.id), user, new Date())[0]
+    : undefined;
   const canPresent = canWriteScopes(user, { id: job.id, stage: job.stage as never, divisions: job.divisions, estimatorId: job.estimatorId, productionManagerId: job.productionManagerId });
 
   return (
     <>
       <p className="noprint"><Link href={user.role === "csr" ? "/leads" : "/jobs"}>{user.role === "csr" ? en.leads.navList : en.jobOverview.backToJobs}</Link></p>
       <h1>{en.jobOverview.title(job.jobNumber)}</h1>
+      <MaterialListBanner reminder={listReminder} />
 
       {next ? (
         <section className="next-step" aria-label={en.jobOverview.nextStep}>

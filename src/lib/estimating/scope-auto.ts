@@ -2,7 +2,7 @@ import type { AuthUser } from "../auth/store.ts";
 import type { MeasurementRecord, MeasurementStore, Measurements } from "../measurements/types.ts";
 import type { Division } from "../rules.ts";
 import { ScopeInputError, canWriteScopes, computeScope } from "../scopes/service.ts";
-import type { Product, ScopeItemInput, ScopeStore, Tier } from "../scopes/types.ts";
+import type { FamilyEntry, Product, ScopeItemInput, ScopeStore, Tier } from "../scopes/types.ts";
 import { TemplateError, getTemplate, type TemplateStore } from "./template-service.ts";
 import { applyTemplate, autoQuantity, planRefresh, type AppliedTier, type LeftOut, type RefreshChange } from "./templates.ts";
 
@@ -41,6 +41,8 @@ export type FillResult = {
   leftOut: LeftOut[];
   /** The products the lines use (for the builder's live preview, which prices with the same computeScope). */
   products: Pick<Product, "id" | "name" | "unit" | "specialOrder" | "retailCents" | "costCents" | "active">[];
+  /** The product families the lines use (any color), for the same preview. */
+  families: FamilyEntry[];
 };
 
 /** "Start from template": the lines to add to the builder. Nothing is saved. */
@@ -53,13 +55,16 @@ export async function fillFromTemplate(
   if (t.division !== a.division) throw new TemplateError("wrong_trade", "That template is for another trade");
   const m = await jobMeasurements(deps, job.id);
   const products = await deps.scopes.listProducts();
-  const { tiers, leftOut } = applyTemplate(t, m, products, { intoTier: a.tier });
+  const families = await deps.scopes.listFamilies();
+  const { tiers, leftOut } = applyTemplate(t, m, products, { intoTier: a.tier, families });
+  const usedFamilies = new Set(tiers.flatMap((x) => x.items.map((i) => i.familyId).filter(Boolean)));
   const used = new Set(tiers.flatMap((x) => x.items.map((i) => i.productId).filter(Boolean)));
   return {
     template: { id: t.id, name: t.name, tiered: t.tiered },
     measurements: m ? { id: m.id, source: m.source, createdAt: m.createdAt } : null,
     tiers, leftOut,
     products: products.filter((p) => used.has(p.id)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents, costCents: p.costCents ?? null, active: p.active !== false })),
+    families: families.filter((f) => usedFamilies.has(f.id)),
   };
 }
 
@@ -88,6 +93,7 @@ export async function refreshQuantities(deps: ScopeAutoDeps, user: AuthUser, job
   const job = await writableJob(deps, user, jobId);
   const m = await jobMeasurements(deps, job.id);
   const products = await deps.scopes.listProducts();
+  const families = await deps.scopes.listFamilies();
   const out: RefreshResult["changes"] = [];
   const toSave = [];
   for (const s of await deps.scopes.listScopes(job.id)) {
@@ -97,10 +103,10 @@ export async function refreshQuantities(deps: ScopeAutoDeps, user: AuthUser, job
     const items: ScopeItemInput[] = s.items.flatMap((i, idx) => quantities[idx] === null ? [] : [{
       kind: i.kind, quantity: quantities[idx]!, auto: i.auto ?? null, manual: i.manual === true,
       ...(i.color ? { color: i.color } : {}),
-      ...(i.kind === "material" ? { productId: i.productId ?? undefined } : { description: i.description, unitCostCents: i.unitCostCents, unit: i.unit ?? undefined }),
+      ...(i.kind === "material" ? (i.familyId ? { familyId: i.familyId } : { productId: i.productId ?? undefined }) : { description: i.description, unitCostCents: i.unitCostCents, unit: i.unit ?? undefined }),
     }]);
     try {
-      toSave.push(computeScope({ division: s.division, tier: s.tier, title: s.title, targetMarginBps: s.targetMarginBps, items }, products, job.divisions));
+      toSave.push(computeScope({ division: s.division, tier: s.tier, title: s.title, targetMarginBps: s.targetMarginBps, items }, products, job.divisions, families));
     } catch (e) {
       if (e instanceof ScopeInputError) throw new TemplateError("invalid_template", `${s.division} ${s.tier}: ${e.message}`);
       throw e;

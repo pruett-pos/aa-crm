@@ -21,6 +21,7 @@ export function templateDeps(user: AuthUser) {
     store: getTemplateStore(),
     scopes: getScopeStore(),
     productIds: async () => new Set((await getScopeStore().listProducts()).map((p) => p.id)) as ReadonlySet<string>,
+    familyIds: async () => new Set((await getScopeStore().listFamilies()).map((f) => f.id)) as ReadonlySet<string>,
     audit,
   };
 }

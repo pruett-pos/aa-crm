@@ -1,7 +1,7 @@
 import type { Division, Stage } from "../rules.ts";
 import type { StoredScope } from "../scopes/types.ts";
 import type {
-  JobStageOrClosed, ProductEntry, ProductionJob, ProductionStore, ProductionTx, ScheduleItem, TradePatch, TradeRow,
+  ChosenMaterialLine, JobStageOrClosed, MaterialListOverride, ProductEntry, ProductionJob, ProductionStore, ProductionTx, ScheduleItem, TradePatch, TradeRow,
 } from "./types.ts";
 
 /** In-memory store for tests. Not used by the app. */
@@ -15,6 +15,8 @@ export class MemoryProductionStore implements ProductionStore {
   events: { jobId: string; division: Division | null; actorId: string; action: string; detail?: string }[] = [];
   history: { jobId: string; from: JobStageOrClosed; to: Stage; by: string }[] = [];
   installDates = new Map<string, string | null>();
+  overrides: (MaterialListOverride & { jobId: string; actorId: string })[] = [];
+  picks: { itemId: string; productId: string | null; actorId: string; at: Date }[] = [];
 
   async getJob(jobId: string) { return this.jobs.find((j) => j.id === jobId) ?? null; }
   async listTrades(jobId: string) { return this.trades.filter((t) => t.jobId === jobId).map(({ jobId: _j, ...t }) => t); }
@@ -28,6 +30,7 @@ export class MemoryProductionStore implements ProductionStore {
   }
   async getChosenScopes(jobId: string) { return this.chosen.filter((s) => s.jobId === jobId && s.selected); }
   async listProducts() { return this.products; }
+  async listOverrides(jobId: string) { return this.overrides.filter((o) => o.jobId === jobId).map(({ jobId: _j, actorId: _a, ...o }) => ({ ...o })); }
 
   private item(j: ProductionJob, division: Division): ScheduleItem {
     const t = this.trades.find((x) => x.jobId === j.id && x.division === division);
@@ -53,6 +56,7 @@ export class MemoryProductionStore implements ProductionStore {
     const snap = {
       jobs: self.jobs.map((j) => ({ ...j })), trades: self.trades.map((t) => ({ ...t })), chosen: self.chosen.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i })) })),
       events: [...self.events], history: [...self.history], installDates: new Map(self.installDates),
+      overrides: [...self.overrides], picks: [...self.picks],
     };
     const tx: ProductionTx = {
       getJob: () => self.getJob(jobId),
@@ -79,12 +83,27 @@ export class MemoryProductionStore implements ProductionStore {
         j.poReference = po;
       },
       async setJobInstallDate(date) { self.installDates.set(jobId, date); },
-      async chosenMaterialItemIds() {
-        const ids = new Set<string>();
+      async chosenMaterialLines() {
+        const out: ChosenMaterialLine[] = [];
         for (const s of self.chosen) if (s.jobId === jobId && s.selected) {
-          s.items.forEach((i, idx) => { if (i.kind === "material") ids.add(i.id ?? `${s.id}:${idx}`); });
+          s.items.forEach((i, idx) => {
+            if (i.kind === "material") out.push({ id: i.id ?? `${s.id}:${idx}`, division: s.division, familyId: i.familyId ?? null, pickedProductId: i.pickedProductId ?? null });
+          });
         }
-        return ids;
+        return out;
+      },
+      async setPicks(items, actorId, at) {
+        for (const { itemId, productId } of items) {
+          for (const s of self.chosen.filter((x) => x.jobId === jobId)) {
+            s.items.forEach((i, idx) => { if ((i.id ?? `${s.id}:${idx}`) === itemId) i.pickedProductId = productId; });
+          }
+          self.picks.push({ itemId, productId, actorId, at });
+        }
+      },
+      async overriddenDivisions() { return self.overrides.filter((o) => o.jobId === jobId).map((o) => o.division); },
+      async addOverride(division, reason, actorId) {
+        self.overrides = self.overrides.filter((o) => !(o.jobId === jobId && o.division === division));
+        self.overrides.push({ jobId, division, reason, actorId, actorName: null, at: new Date() });
       },
       async setColors(items) {
         for (const { itemId, color } of items) {

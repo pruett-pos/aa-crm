@@ -16,6 +16,8 @@ type Ctx = { params: Promise<{ jobId: string; division: string; tier: string }> 
 const Item = z.object({
   kind: z.enum(["material", "labor", "misc"]),
   productId: z.string().max(64).optional(),
+  // A product family (any color): the color SKU is picked after signing. A material line has a product OR a family.
+  familyId: z.string().max(64).optional(),
   description: z.string().max(200).optional(),
   quantity: z.number().finite(),
   unitCostCents: z.number().int().optional(),
@@ -64,7 +66,7 @@ export async function PUT(req: Request, { params }: Ctx) {
       : parsed.data.items;
     const computed = computeScope(
       { ...parsed.data, items, division: division as Division, tier: tier as (typeof TIERS)[number] },
-      await store.listProducts(), job.divisions,
+      await store.listProducts(), job.divisions, await store.listFamilies(),
     );
     const saved = await store.saveScope(job.id, computed);
     // Editing the package the customer picked voids that trade's selection and any unsigned contract.

@@ -5,7 +5,7 @@ import { validateSelectable, type SelectableScope } from "./select.ts";
 import { renderContractPdf, renderSignedContractPdf, type ContractData } from "./pdf.ts";
 import type { ContractStore, DocumentRecord, JobStageOrClosed } from "./types.ts";
 import { DIVISIONS } from "../leads/types.ts";
-import type { Tier } from "../scopes/types.ts";
+import type { StoredScope, Tier } from "../scopes/types.ts";
 
 export type ContractErrorCode =
   | "not_found" | "no_selection" | "missing_customer" | "job_closed" | "already_signed" | "not_draft"
@@ -70,6 +70,20 @@ export async function changeDivisions(
 // ---------- Preparing the contract ----------
 const labelFor = (d: string) => (en.leads.divisionNames as Record<string, string>)[d] ?? d;
 
+/**
+ * The contract's sections, one per trade, from the chosen packages: what the customer signs. A family line ("any color")
+ * is printed by its family name only, never a color, even once the color SKU has been picked after signing.
+ */
+export function contractSections(divisions: readonly string[], chosen: ReadonlyMap<string, StoredScope>): ContractData["sections"] {
+  return divisions.map((d) => {
+    const s = chosen.get(d)!;
+    return {
+      divisionLabel: labelFor(d), packageTitle: s.title, subtotalCents: s.saleCents,
+      items: s.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPriceCents: i.unitPriceCents, color: i.familyId ? null : i.color })),
+    };
+  });
+}
+
 export async function prepareContract(
   store: ContractStore, jobId: string, now: () => Date = () => new Date(),
 ): Promise<DocumentRecord> {
@@ -87,13 +101,7 @@ export async function prepareContract(
     throw new ContractError("divisions_incomplete", `Choose a package for: ${missing.map(labelFor).join(", ")}`);
   }
 
-  const sections = job.divisions.map((d) => {
-    const s = chosen.get(d)!;
-    return {
-      divisionLabel: labelFor(d), packageTitle: s.title, subtotalCents: s.saleCents,
-      items: s.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPriceCents: i.unitPriceCents, color: i.color })),
-    };
-  });
+  const sections = contractSections(job.divisions, chosen);
   const data: ContractData = {
     jobNumber: job.jobNumber, customerName: job.customerName, propertyAddress: job.propertyAddress, sections,
     totalCents: sections.reduce((sum, s) => sum + s.subtotalCents, 0), depositCents: job.depositRequiredCents, issuedOn: now(),

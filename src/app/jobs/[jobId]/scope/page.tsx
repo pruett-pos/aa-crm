@@ -41,6 +41,7 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
         role={data.viewerRole}
         commissionOwnTruck={data.commissionOwnTruck}
         products={data.products}
+        families={data.families}
         initial={data.scopes}
         divisions={data.divisions}
         chosen={Object.fromEntries((contract?.trades ?? []).map((t) => [t.division, t.selectedTier]))}

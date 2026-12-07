@@ -12,7 +12,7 @@ type Row = {
   id: string; name: string; division: string; ownerId: string | null; tiered: boolean; notes: string | null; ballparkDefault: boolean;
   source: string | null; createdBy: string | null; createdAt: Date; updatedAt: Date; promotedBy: string | null; promotedAt: Date | null;
   lines: {
-    id: string; tier: string | null; sortOrder: number; enabled: boolean; kind: string; productId: string | null; description: string | null;
+    id: string; tier: string | null; sortOrder: number; enabled: boolean; kind: string; productId: string | null; familyId?: string | null; description: string | null;
     unit: string | null; unitCostCents: bigint | null; qtyMode: string; measureKey: string | null; factor: { toString(): string } | null;
     factorOp: string; wasteBps: number; rounding: string; fixedQty: { toString(): string } | null;
   }[];
@@ -28,7 +28,7 @@ function toTemplate(r: Row, names: Map<string, string>): Template {
       const measure = l.qtyMode === "measure" && isMeasureKey(l.measureKey) && factor !== null;
       return {
         id: l.id, tier: (l.tier as Tier | null) ?? null, sortOrder: l.sortOrder, enabled: l.enabled, kind: l.kind as TemplateLine["kind"],
-        productId: l.productId, description: l.description, unit: l.unit, unitCostCents: l.unitCostCents === null ? null : Number(l.unitCostCents),
+        productId: l.productId, ...(l.familyId ? { familyId: l.familyId } : {}), description: l.description, unit: l.unit, unitCostCents: l.unitCostCents === null ? null : Number(l.unitCostCents),
         qtyMode: (measure || l.qtyMode !== "measure" ? l.qtyMode : "site") as QtyMode,
         auto: measure
           ? { measureKey: l.measureKey as never, factor: factor!, factorOp: l.factorOp === "covers" ? "covers" : "per", wasteBps: l.wasteBps, rounding: l.rounding === "two_decimals" ? "two_decimals" : "up" }
@@ -40,7 +40,7 @@ function toTemplate(r: Row, names: Map<string, string>): Template {
 }
 
 const lineData = (t: TemplateInput) => t.lines.map((l) => ({
-  tier: l.tier, sortOrder: l.sortOrder, enabled: l.enabled, kind: l.kind, productId: l.productId, description: l.description, unit: l.unit,
+  tier: l.tier, sortOrder: l.sortOrder, enabled: l.enabled, kind: l.kind, productId: l.productId, familyId: l.familyId ?? null, description: l.description, unit: l.unit,
   unitCostCents: l.unitCostCents === null ? null : BigInt(l.unitCostCents), qtyMode: l.qtyMode,
   measureKey: l.auto?.measureKey ?? null, factor: l.auto?.factor ?? null, factorOp: l.auto?.factorOp ?? "per",
   wasteBps: l.auto?.wasteBps ?? 0, rounding: l.auto?.rounding ?? "up", fixedQty: l.fixedQty,

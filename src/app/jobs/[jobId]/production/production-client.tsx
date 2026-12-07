@@ -26,12 +26,24 @@ export function ProductionClient({ view, lang }: { view: ProductionView; lang: s
     return { ok: res.ok, out };
   }
 
-  // ----- colors -----
+  // ----- material list: a color SKU for each "any color" line, an optional color note on the others -----
   const [colors, setColors] = useState<Record<string, string>>(() => Object.fromEntries(view.selectionLines.map((l) => [l.itemId, l.color ?? ""])));
+  const [picks, setPicks] = useState<Record<string, string>>(() => Object.fromEntries(view.selectionLines.map((l) => [l.itemId, l.pickedProductId ?? ""])));
   async function saveColors() {
-    const r = await send(`/api/jobs/${jobId}/selections`, "PUT", { items: view.selectionLines.map((l) => ({ itemId: l.itemId, color: colors[l.itemId]?.trim() || null })) });
+    const items = view.selectionLines.map((l) => l.familyId
+      ? { itemId: l.itemId, productId: picks[l.itemId] || null }
+      : { itemId: l.itemId, color: colors[l.itemId]?.trim() || null });
+    const r = await send(`/api/jobs/${jobId}/selections`, "PUT", { items });
     if (r.ok) { setMsg({ ok: true, text: L.production.colorsSaved }); router.refresh(); }
   }
+
+  // ----- admin override of the material-list gate, per trade -----
+  const [overrideReason, setOverrideReason] = useState<Record<string, string>>({});
+  async function override(division: string) {
+    const r = await send(`/api/jobs/${jobId}/material-list/override`, "POST", { division, reason: overrideReason[division] ?? "" });
+    if (r.ok) { setMsg({ ok: true, text: L.production.overrideSaved }); router.refresh(); }
+  }
+  const totalMissing = Object.values(view.missingPicks).reduce<number>((a, n) => a + (n ?? 0), 0);
 
   // ----- order -----
   const [po, setPo] = useState("");
@@ -63,18 +75,19 @@ export function ProductionClient({ view, lang }: { view: ProductionView; lang: s
             </span>
           </div>
           <p className="muted small-text">{L.production.materialsNote}</p>
-          {view.materials.missingColors > 0 && <p className="warn small-text">{L.production.missingColors(view.materials.missingColors)}</p>}
+          {totalMissing > 0 && <p className="warn small-text">{L.production.missingPicks(totalMissing)}</p>}
           {view.materials.sections.map((s) => (
             <div key={s.division}>
               <h3 className="small-heading">{tradeName(L, s.division)}: {s.packageTitle}</h3>
               <table className="lines">
                 <thead>
-                  <tr><th>{L.production.colItem}</th><th>{L.production.colColor}</th><th className="num">{L.production.colQty}</th><th>{L.production.colUnit}</th><th /></tr>
+                  <tr><th>{L.production.colItem}</th><th>{L.production.colSku}</th><th>{L.production.colColor}</th><th className="num">{L.production.colQty}</th><th>{L.production.colUnit}</th><th /></tr>
                 </thead>
                 <tbody>
                   {s.lines.map((l, i) => (
                     <tr key={i}>
-                      <td>{l.description}</td>
+                      <td>{l.needsPick ? <span className="warn">{L.production.notPickedYet(l.description)}</span> : l.description}</td>
+                      <td>{l.sku ?? <span className="muted">{L.production.noColor}</span>}</td>
                       <td>{l.color ?? <span className="muted">{L.production.noColor}</span>}</td>
                       <td className="num">{l.quantity}</td><td>{l.unit}</td>
                       <td>{l.specialOrder && <span className="badge">{L.production.special}</span>}</td>
@@ -88,25 +101,56 @@ export function ProductionClient({ view, lang }: { view: ProductionView; lang: s
         </section>
       )}
 
-      {/* Colors (estimator and admin, before the order) */}
+      {/* Material list picks (estimator and admin). Locked once the materials are ordered. */}
       {view.rights.canEditSelections && view.selectionLines.length > 0 && (
-        <div className="panel noprint">
+        <div className="panel noprint" id="material-list">
           <h2>{L.production.colorsTitle}</h2>
-          <p className="muted small-text">{L.production.colorsHelp}</p>
+          <p className="muted small-text">{ordered ? L.production.locked : L.production.colorsHelp}</p>
           <table className="lines">
             <tbody>
               {view.selectionLines.map((l) => (
                 <tr key={l.itemId}>
-                  <td>{tradeName(L, l.division)}</td><td>{l.description}</td><td className="num">{l.quantity} {l.unit}</td>
+                  <td>{tradeName(L, l.division)}</td>
+                  <td>{l.description}{l.familyId && <> <span className="badge">{L.production.anyColorLine}</span></>}</td>
+                  <td className="num">{l.quantity} {l.unit}</td>
                   <td>
-                    <input aria-label={`${l.description} ${L.production.colColor}`} placeholder={L.production.colorPlaceholder} maxLength={60}
-                      value={colors[l.itemId] ?? ""} onChange={(e) => setColors((c) => ({ ...c, [l.itemId]: e.target.value }))} />
+                    {l.familyId ? (
+                      <select aria-label={`${l.description}: ${L.production.pickSku}`} value={picks[l.itemId] ?? ""} disabled={!!ordered}
+                        onChange={(e) => setPicks((p) => ({ ...p, [l.itemId]: e.target.value }))}>
+                        <option value="">{L.production.pickSku}</option>
+                        {l.options.map((o) => <option key={o.id} value={o.id}>{o.name}{o.sku ? ` (${o.sku})` : ""}</option>)}
+                      </select>
+                    ) : (
+                      <input aria-label={`${l.description} ${L.production.colColor}`} placeholder={L.production.colorPlaceholder} maxLength={60} disabled={!!ordered}
+                        value={colors[l.itemId] ?? ""} onChange={(e) => setColors((c) => ({ ...c, [l.itemId]: e.target.value }))} />
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="row"><button onClick={saveColors} disabled={busy}>{L.production.saveColors}</button></div>
+          {!ordered && <div className="row"><button onClick={saveColors} disabled={busy}>{L.production.saveColors}</button></div>}
+        </div>
+      )}
+
+      {/* Overrides already given, and the admin's override for a trade still missing SKUs */}
+      {(view.overrides.length > 0 || (view.canOverride && totalMissing > 0)) && (
+        <div className="panel noprint">
+          <h2>{L.production.overrideTitle}</h2>
+          {view.overrides.map((o) => (
+            <p key={o.division} className="small-text">{tradeName(L, o.division)}: {L.production.overridden(o.actorName, o.reason)}</p>
+          ))}
+          {view.canOverride && Object.entries(view.missingPicks).filter(([, n]) => (n ?? 0) > 0).map(([d, n]) => (
+            <div key={d}>
+              <p className="muted small-text">{L.production.overrideHelp}</p>
+              <p className="small-text">{tradeName(L, d)}: {L.production.missingPicks(n ?? 0)}</p>
+              <label htmlFor={`ovr-${d}`}>{L.production.overrideReason}</label>
+              <input id={`ovr-${d}`} maxLength={500} value={overrideReason[d] ?? ""} onChange={(e) => setOverrideReason((r) => ({ ...r, [d]: e.target.value }))} />
+              <div className="row">
+                <button className="secondary small" disabled={busy || (overrideReason[d] ?? "").trim().length < 5} onClick={() => override(d)}>{L.production.overrideButton}</button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

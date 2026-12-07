@@ -95,6 +95,51 @@ Exit states: Lost (reason required), Cancelled after approval * (triggers cancel
 - Closeout punchlist (English/Russian) must be complete before invoicing.
 - Photos: link the CompanyCam project to the job (API), don't re-host.
 
+### Job costs and the receipt agent (Session 15)
+
+- **Actual costs** come from supplier receipts (Pruett, SRS, Beacon, ABC, others). Each receipt is stored once
+  (`cost_receipts`, unique on supplier + invoice number, ignoring case and spaces) and applied to one job and trade, or
+  split over several (`job_costs`). Credits and returns are negative. **Actual cost = the receipt's total with tax**;
+  subtotal and tax are kept and shown too.
+- **Costs tab** (`/jobs/[id]/costs`, from contract signed): per trade, planned cost (the selected scope's lines,
+  quantity × unit cost, by material / labor / other), actual cost and the difference, then job totals and **real margin
+  = contract − costs entered so far** (the page says so; margin drops as receipts arrive). Money math is in `rules.ts`
+  (`actualCostCents`, `costVarianceCents`, `actualMarginBps`, `receiptTotalsAddUp`, `splitAddsUp`, `splitReceiptParts`).
+- **Who sees it:** admin, accounting and the job's PM (its production manager, or the PM of one of its trades) see
+  everything; the job's own estimator sees totals only (no receipts, suppliers or lines); crew leaders and CSRs never.
+  Admin, accounting and the job's PM can add a cost by hand (PDF or photo, 10 MB). Only admin and accounting can move,
+  split again or void an applied receipt (void needs a reason).
+- **Receipt agent** reads billing@ every 15 minutes (Railway cron `cron:receipts`) and from the admin's "Check billing
+  inbox now" (at most 10 emails). Gmail is read through a Google Workspace service account; the client can only list,
+  read, create the three labels and add a label ("CRM/Applied", "CRM/Needs review", "CRM/Not a receipt"): **it never
+  deletes, sends or forwards mail**. Each message is recorded in `receipt_emails`, so it is never processed twice even
+  if labeling failed. Claude reads the email and its PDF or photos into a strict schema (model `claude-opus-5-5`,
+  `RECEIPTS_MODEL` overrides). A known-format parser can replace Claude for a supplier (`src/integrations/receipt-parsers`,
+  empty until an anonymized Pruett sample is in the repo).
+- **Prompt injection:** email and files are data, never instructions (system prompt; the email is wrapped in `<email>`
+  with that tag neutralised; the model has no tools). **Code, not the model, picks the job**, from the receipt's PO, job
+  field, ship-to and customer name only. If the model reports that the email tries to give instructions, it waits for a
+  person.
+- **Matching:** PO equal to the job's PO (100) > CRM job number written in the PO or job field (90) > exact ship-to
+  address (80) > customer last name + house number (50) > name alone (20). **Applied by the agent only when** exactly one
+  job scores 80 or more, no other job scores 50 or more, there is an invoice number, subtotal + tax = total (and lines
+  add up), the trade is known (one-trade job, or every SKU on the receipt is on that one trade's selected scope), and no
+  instructions. Otherwise **needs review** with the top 3 jobs and why. A duplicate invoice is labeled Applied and not
+  counted again. A failed read is retried 3 times, then goes to review as unreadable.
+- **Review, in the CRM only (no email):** `/receipts` shows the file beside the fields (editable), the suggestions and a
+  job search, with Apply, Split between jobs, Not a job cost and Void. A PM sees receipts on their trades plus every
+  receipt whose trade is unknown; admin and accounting see all. PMs get a "Receipts to review" home group and a count on
+  Receipts in the nav; accounting gets a Receipts tab in the office work queues. **After 3 days** a receipt turns amber
+  and also shows on the admin's home screen.
+- **QuickBooks bills** (`job_cost_bills`, `src/lib/costs/bills.ts`): one bill per receipt, vendor = supplier (found or
+  created), expense account per kind (Settings, Job costs), the CRM customer on each line, the file attached, a fixed
+  RequestId, and `qbo_bill_id` stored so a bill is never made twice. Voiding a cost whose bill exists marks it "void
+  needed"; the bill is voided through QuickBooks or stays in accounting's queue with the reason. **Until the QuickBooks
+  connection (PR #4) is merged, every bill waits as "waiting for QuickBooks".**
+- Audit: `cost.applied` (agent: no actor, with confidence and reason), `cost.created`, `cost.moved`, `cost.split`,
+  `cost.voided`, `receipt.not_a_job_cost`, `receipt.voided`, `receipt.fields_corrected`, `receipts.checked`,
+  `settings.cost_accounts_updated`.
+
 ## 9. Commission
 
 - Base rate 8% of sale price at ≥ 40% gross margin; 10% if estimator uses own truck and fuel.
@@ -118,6 +163,8 @@ outstanding depreciation, AR aging, commissions owed.
 | E-signature | built into the CRM (no vendor) | 1 |
 | Hover | in (measurements) | 2 |
 | CompanyCam | link | 2 |
+| Gmail (billing@) | in (supplier receipts; read and label only) | 2 |
+| Claude API | receipt reading (extraction only, no tools) | 2 |
 | Leap | one-time import of contacts, jobs, documents | 2 |
 | Twilio SMS/voice | appointment reminders, AI call answering | 3 |
 
@@ -394,3 +441,14 @@ outstanding depreciation, AR aging, commissions owed.
     - the estimator's nav shows a count badge on Home;
     - Roofus's greeting adds one short line, "You have N material lists to complete.", and reads it aloud (estimators only).
     - **After 2 days** the card, banner and flag turn amber. **After 4 days** the job also shows on the admin's home screen and on the home screen of the PM of each trade still open (Needs attention, "Material lists overdue"; a PM sees only their trades' items).
+- 2026-12 (job costs and the receipt agent; migration 033; new money rules in `rules.ts`):
+  - **Real margin counts only the costs entered so far** (contract − actual costs entered), decided by AL; the Costs
+    tab says so. Planned margin uses the selected scope's cost.
+  - **Actual cost is the receipt total with tax** (decided by AL). Subtotal and tax are stored and shown.
+  - A split shares tax by each part's share of the total; the last part takes the rounding (`splitReceiptParts`).
+  - Totals "add up" within 1 cent (`RECEIPT_ROUNDING_CENTS`). Parts of a split must add up exactly.
+  - One new dependency, `@anthropic-ai/sdk` (approved by AL). Gmail is called with plain `fetch` and a service-account
+    JWT signed with `node:crypto` (no Google SDK).
+  - Pruett receipts go through Claude like the others until an anonymized Pruett sample arrives; then a known-format
+    parser is added.
+  - The QuickBooks bill step is written against an interface and waits for PR #4.

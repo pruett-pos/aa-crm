@@ -94,7 +94,8 @@ export async function costView(store: CostStore, actor: CostActor, jobId: string
     totals: {
       plannedCents, actualCents: actual, varianceCents: costVarianceCents(plannedCents, actual), contractCents: contract,
       actualMarginBps: contract ? actualMarginBps(contract, actual) : null,
-      plannedMarginBps: contract ? actualMarginBps(contract, plannedCents) : null,
+      // No selected scope yet means no planned cost: a planned margin of 100% would mislead.
+      plannedMarginBps: contract && plannedCents > 0 ? actualMarginBps(contract, plannedCents) : null,
     },
     costs: rights.canSeeDetail ? costs : null,
   };

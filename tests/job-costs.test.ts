@@ -157,3 +157,12 @@ test("Settings > Job costs: admin only, only changes audited", async () => {
   await setCostAccounts(store, admin, { material: "Job Materials" }, audit);
   assert.equal(audits.length, 1, "no change, no audit");
 });
+
+test("no selected scope means no planned margin shown (not 100%)", async () => {
+  const { store, audit } = setup();
+  await addCost(store, admin, "j2", { fields: fields(), division: "siding", kind: "material", file: null }, audit);
+  const v = await costView(store, admin, "j2");
+  assert.equal(v.totals.plannedCents, 0);
+  assert.equal(v.totals.plannedMarginBps, null);
+  assert.equal(v.totals.actualMarginBps, Math.round(((1_000_000 - 109_500) / 1_000_000) * 10000));
+});

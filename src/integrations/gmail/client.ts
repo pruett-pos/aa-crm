@@ -14,7 +14,8 @@ export type Attachment = { attachmentId: string; filename: string; mime: string;
 export type Message = { id: string; from: string; subject: string; date: string; receivedAt: Date | null; text: string; attachments: Attachment[] };
 
 export class GmailError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
 type Part = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[] };

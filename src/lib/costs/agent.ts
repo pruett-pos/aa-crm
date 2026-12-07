@@ -144,7 +144,15 @@ export async function runReceiptAgent(deps: AgentDeps, opts: { trigger: "cron" |
         m = await deps.mail.getMessage(id);
         result = await handle(deps, m, seen?.attempts ?? 0);
       } catch (e) {
-        result = { outcome: "error", error: e instanceof Error ? e.message.slice(0, 300) : "error" };
+        const error = e instanceof Error ? e.message.slice(0, 300) : "error";
+        result = { outcome: "error", error };
+        // Out of tries: stop retrying, so a broken email can't hold a slot in every pass. With the message in hand it
+        // goes to the review queue as unreadable; if Gmail would not even return it, it gets the "Needs review" label
+        // in Gmail (the error stays in receipt_emails and the run shows a warning).
+        if ((seen?.attempts ?? 0) + 1 >= MAX_ATTEMPTS) {
+          if (m) result = await save(deps, unreadable(m, [], `${error} after ${MAX_ATTEMPTS} tries`), []).catch(() => result);
+          else await deps.mail.addLabel(id, labels.review).then(() => deps.agent.setEmailLabel(id, "review")).catch(() => {});
+        }
       }
       await deps.agent.recordEmail({
         messageId: id, receivedAt: m?.receivedAt ?? null, from: m?.from ?? "", subject: m?.subject ?? "", outcome: result.outcome,

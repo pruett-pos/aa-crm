@@ -11,7 +11,9 @@ import type {
 } from "./types.ts";
 
 export class CostError extends Error {
-  constructor(public code: string, message = code, public existingId?: string) { super(message); }
+  code: string;
+  existingId?: string;
+  constructor(code: string, message = code, existingId?: string) { super(message); this.code = code; this.existingId = existingId; }
 }
 
 export type Audit = (actor: CostActor | null, entry: AuditEntry) => Promise<void>;

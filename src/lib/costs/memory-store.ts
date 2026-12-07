@@ -98,7 +98,7 @@ export class MemoryCostStore implements CostStore {
   async reallocate(id: string, parts: CostPart[], actorId: string, reason: string) {
     const r = this.receipts.get(id);
     const bill = this.billRows.get(id);
-    if (!r || r.status !== "applied" || (bill && (bill.status === "done" || bill.status === "void_needed"))) return false;
+    if (!r || r.status !== "applied" || (bill && (bill.qboBillId !== null || bill.status === "done" || bill.status === "pending" || bill.status === "void_needed"))) return false;
     this.voidCosts(id, actorId, reason);
     this.addCosts(id, parts, actorId);
     return true;

@@ -194,7 +194,7 @@ export function createPrismaCostStore(db: PrismaClient): CostStore {
         await tx.$queryRaw`SELECT id FROM cost_receipts WHERE id = ${id}::uuid FOR UPDATE`;
         const r = await tx.costReceipt.findUnique({ where: { id }, select: { status: true } });
         const bill = await tx.jobCostBill.findUnique({ where: { receiptId: id } });
-        if (r?.status !== "applied" || (bill && (bill.status === "done" || bill.status === "void_needed"))) return false;
+        if (r?.status !== "applied" || (bill && (bill.qboBillId !== null || bill.status === "done" || bill.status === "pending" || bill.status === "void_needed"))) return false;
         await voidCosts(tx, id, actorId, reason);
         await addCosts(tx, id, parts, actorId);
         return true;

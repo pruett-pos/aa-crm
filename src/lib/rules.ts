@@ -284,3 +284,57 @@ export function invoiceGate(a: {
 export function stageAfterPayment(stage: string, balanceCents: number): Stage | null {
   return (stage === "invoiced" || stage === "depreciation_pending") && balanceCents <= 0 ? "paid_in_full" : null;
 }
+
+// ---- Job costs (actual costs from supplier receipts). Decided by AL (2026-12): the actual cost of a receipt is its
+// total WITH tax, and a job's real margin is the contract minus only the costs entered so far (labor counts only once a
+// labor cost is entered). Credits and returns are negative and reduce the cost.
+
+/** Allowed rounding between a receipt's parts (subtotal + tax vs total, lines vs subtotal). */
+export const RECEIPT_ROUNDING_CENTS = 1;
+
+/** The actual cost of a job (or one trade): the sum of applied costs, tax included. Void costs never count. */
+export function actualCostCents(costs: readonly { totalCents: number; status: string }[]): number {
+  return costs.reduce((n, c) => (c.status === "applied" ? n + c.totalCents : n), 0);
+}
+
+/** Actual minus planned: positive means it cost more than the scope said. */
+export function costVarianceCents(plannedCents: number, actualCents: number): number {
+  return actualCents - plannedCents;
+}
+
+/** The real margin: contract minus the actual costs entered so far, in basis points of the contract. */
+export function actualMarginBps(contractCents: number, actualCents: number): number {
+  return grossMarginBps(contractCents, actualCents);
+}
+
+/**
+ * Do a receipt's numbers agree? Subtotal plus tax must equal the total, and when lines were read they must add up to
+ * the subtotal, each within RECEIPT_ROUNDING_CENTS. A receipt that doesn't add up is never applied by the agent.
+ */
+export function receiptTotalsAddUp(r: { subtotalCents: number; taxCents: number; totalCents: number; lineAmountsCents?: readonly number[] }): boolean {
+  if (Math.abs(r.subtotalCents + r.taxCents - r.totalCents) > RECEIPT_ROUNDING_CENTS) return false;
+  if (r.lineAmountsCents && r.lineAmountsCents.length > 0) {
+    const lines = r.lineAmountsCents.reduce((n, a) => n + a, 0);
+    if (Math.abs(lines - r.subtotalCents) > RECEIPT_ROUNDING_CENTS) return false;
+  }
+  return true;
+}
+
+/** A split must use the whole receipt: the parts' totals add up to the receipt total exactly, and there are at least two. */
+export function splitAddsUp(receiptTotalCents: number, partTotalsCents: readonly number[]): boolean {
+  return partTotalsCents.length >= 2 && partTotalsCents.reduce((n, p) => n + p, 0) === receiptTotalCents;
+}
+
+/**
+ * Splits a receipt's subtotal and tax over parts given by their totals, in proportion, so each part's subtotal + tax
+ * equals its total and the pieces add back to the receipt exactly (the last part takes the rounding).
+ */
+export function splitReceiptParts(r: { subtotalCents: number; taxCents: number; totalCents: number }, partTotalsCents: readonly number[]): { subtotalCents: number; taxCents: number; totalCents: number }[] {
+  let taxLeft = r.taxCents;
+  return partTotalsCents.map((total, i) => {
+    const last = i === partTotalsCents.length - 1;
+    const tax = last ? taxLeft : r.totalCents === 0 ? 0 : Math.round((r.taxCents * total) / r.totalCents);
+    taxLeft -= tax;
+    return { subtotalCents: total - tax, taxCents: tax, totalCents: total };
+  });
+}

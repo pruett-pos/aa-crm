@@ -815,3 +815,134 @@ model MaterialListOverride {
   @@id([jobId, division])
   @@map("material_list_overrides")
 }
+
+// ---- Job costs from supplier receipts (migration 033). Foreign keys are enforced in SQL; no relation fields here.
+model CostReceipt {
+  id                String    @id @default(uuid()) @db.Uuid
+  supplier          String
+  supplierName      String    @map("supplier_name")
+  invoiceNumber     String    @map("invoice_number")
+  invoiceDate       DateTime? @map("invoice_date") @db.Date
+  poNumber          String?   @map("po_number")
+  jobReference      String?   @map("job_reference")
+  shipTo            String?   @map("ship_to")
+  customerName      String?   @map("customer_name")
+  subtotalCents     BigInt    @map("subtotal_cents")
+  taxCents          BigInt    @default(0) @map("tax_cents")
+  totalCents        BigInt    @map("total_cents")
+  kindHint          String?   @map("kind_hint")
+  source            String
+  fileData          Bytes?    @map("file_data")
+  fileMime          String?   @map("file_mime")
+  fileName          String?   @map("file_name")
+  emailMessageId    String?   @map("email_message_id")
+  status            String    @default("needs_review")
+  suggestedDivision Division? @map("suggested_division")
+  matchConfidence   Int?      @map("match_confidence")
+  matchReason       String?   @map("match_reason")
+  suggestions       Json      @default("[]")
+  extraction        Json?
+  reviewNote        String?   @map("review_note")
+  createdBy         String?   @map("created_by") @db.Uuid
+  reviewedBy        String?   @map("reviewed_by") @db.Uuid
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz()
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
+
+  @@index([status, createdAt], map: "cost_receipts_status_idx")
+  @@map("cost_receipts")
+}
+
+model JobCost {
+  id            String    @id @default(uuid()) @db.Uuid
+  receiptId     String    @map("receipt_id") @db.Uuid
+  jobId         String    @map("job_id") @db.Uuid
+  division      Division
+  kind          String
+  subtotalCents BigInt    @map("subtotal_cents")
+  taxCents      BigInt    @default(0) @map("tax_cents")
+  totalCents    BigInt    @map("total_cents")
+  status        String    @default("applied")
+  appliedBy     String?   @map("applied_by") @db.Uuid
+  voidedBy      String?   @map("voided_by") @db.Uuid
+  voidedAt      DateTime? @map("voided_at") @db.Timestamptz()
+  voidReason    String?   @map("void_reason")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
+
+  @@index([jobId, status], map: "job_costs_job_idx")
+  @@index([receiptId], map: "job_costs_receipt_idx")
+  @@map("job_costs")
+}
+
+model JobCostLine {
+  id            String   @id @default(uuid()) @db.Uuid
+  receiptId     String   @map("receipt_id") @db.Uuid
+  sortOrder     Int      @default(0) @map("sort_order")
+  sku           String?
+  description   String
+  quantity      Decimal? @db.Decimal(12, 2)
+  unit          String?
+  unitCostCents BigInt?  @map("unit_cost_cents")
+  amountCents   BigInt   @map("amount_cents")
+
+  @@index([receiptId], map: "job_cost_lines_receipt_idx")
+  @@map("job_cost_lines")
+}
+
+model ReceiptEmail {
+  messageId    String    @id @map("message_id")
+  receivedAt   DateTime? @map("received_at") @db.Timestamptz()
+  fromAddress  String?   @map("from_address")
+  subject      String?
+  outcome      String
+  attempts     Int       @default(1)
+  labelApplied String?   @map("label_applied")
+  receiptId    String?   @map("receipt_id") @db.Uuid
+  error        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
+
+  @@map("receipt_emails")
+}
+
+model ReceiptAgentRun {
+  id          String    @id @default(uuid()) @db.Uuid
+  trigger     String
+  triggeredBy String?   @map("triggered_by") @db.Uuid
+  status      String    @default("running")
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz()
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz()
+  messages    Int       @default(0)
+  applied     Int       @default(0)
+  needsReview Int       @default(0) @map("needs_review")
+  notReceipts Int       @default(0) @map("not_receipts")
+  duplicates  Int       @default(0)
+  errors      Int       @default(0)
+  error       String?
+
+  @@index([startedAt(sort: Desc)], map: "receipt_agent_runs_started_idx")
+  @@map("receipt_agent_runs")
+}
+
+model JobCostBill {
+  receiptId String   @id @map("receipt_id") @db.Uuid
+  status    String   @default("waiting_for_quickbooks")
+  requestId String   @default(uuid()) @map("request_id") @db.Uuid
+  qboBillId String?  @map("qbo_bill_id")
+  attempts  Int      @default(0)
+  lastError String?  @map("last_error")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  @@map("job_cost_bills")
+}
+
+model CostKindAccount {
+  kind           String   @id
+  qboAccountName String   @map("qbo_account_name")
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  @@map("cost_kind_accounts")
+}

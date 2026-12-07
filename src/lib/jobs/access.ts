@@ -6,11 +6,12 @@ import { canReadScopes, canWriteScopes } from "../scopes/service.ts";
 import { canViewPayments } from "../payments/logic.ts";
 import { jobRights, tradeRights } from "../production/rights.ts";
 import { punchRights } from "../closeout/rights.ts";
+import { costRights } from "../costs/rights.ts";
 import { STAGES, type Division, type Stage } from "../rules.ts";
 import type { Actor, ProductionJob, TradeRow } from "../production/types.ts";
 import type { JobOverviewData } from "./types.ts";
 
-export type TabKey = "scope" | "contract" | "production" | "payments" | "closeout";
+export type TabKey = "scope" | "contract" | "production" | "payments" | "closeout" | "costs";
 export type JobAccess = {
   canView: boolean;
   canSeeCustomer: boolean;
@@ -47,6 +48,7 @@ export function jobAccess(
   if (production && reached(job.stage, "contract_signed")) tabs.push({ key: "production", path: `${base}/production` });
   if (money && reached(job.stage, "contract_signed")) tabs.push({ key: "payments", path: `${base}/payments` });
   if ((scopes || money || punch) && reached(job.stage, "closeout_punchlist") && (money || punch)) tabs.push({ key: "closeout", path: `${base}/closeout` });
+  if (costRights(user, job, pmDivisions).canView && reached(job.stage, "contract_signed")) tabs.push({ key: "costs", path: `${base}/costs` });
   return {
     canView,
     // Crew leaders get the address and their trades, never the customer's name or phone (SPEC slice 8).

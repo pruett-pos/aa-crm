@@ -17,12 +17,14 @@
     "db:baseline": "node --env-file-if-exists=.env --experimental-strip-types scripts/migrate.ts --baseline",
     "cron:companycam": "node --experimental-strip-types scripts/run-cron.ts companycam scripts/companycam-sync.ts --apply",
     "cron:hover": "node --experimental-strip-types scripts/run-cron.ts hover scripts/hover-sync.ts --apply",
-    "cron:pruett": "node --experimental-strip-types scripts/run-cron.ts pruett scripts/pruett-sync.ts"
+    "cron:pruett": "node --experimental-strip-types scripts/run-cron.ts pruett scripts/pruett-sync.ts",
+    "cron:receipts": "node --experimental-strip-types scripts/run-cron.ts receipts scripts/receipts-sync.ts"
   },
   "engines": {
     "node": ">=22.18 <23"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
     "next": "^16.3.8",

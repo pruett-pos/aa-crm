@@ -128,6 +128,8 @@ Railway's backups live inside Railway. For a copy somewhere else, run the `pg_du
 | `GOOGLE_MAPS_API_KEY` | Aerial roof estimate | Needs the Geocoding, Solar and Maps Static APIs enabled on the key; Google bills each call. Without it nothing is fetched. The feature also has its own switch in Settings, Aerial estimates (off by default). |
 | `WEBSITE_FORM_SECRET` | website form endpoint | Shared secret header. |
 | `PRUETT_FEED_URL`, `PRUETT_FEED_KEY`, `PRUETT_PRICE_LEVEL` | nightly price sync (Pruett cron service) and Settings, Product catalog, "Sync from Pruett now" (web service) | Key equals `PRICE_FEED_KEY` in Pruett POS. Level defaults to Builder. The older `PRUETT_POS_API_URL` / `PRUETT_POS_API_KEY` names still work when these are empty. |
+| `GMAIL_MAILBOX`, `GMAIL_SERVICE_ACCOUNT_KEY` | receipt agent (web service for "Check billing inbox now", and `cron-receipts`) | The mailbox (billing@aaqualityroofing.com) and the service account's JSON key, **base64** (`base64 -w0 key.json`). Secret. See 5.1. |
+| `ANTHROPIC_API_KEY`, `RECEIPTS_MODEL` | receipt agent: Claude reads the receipts | Secret. `RECEIPTS_MODEL` is optional (default `claude-opus-5-5`). Without the three Gmail/Claude variables the agent is off: the button is disabled with the reason and the cron logs it and exits 0. |
 | `QBO_*`, `DEMANDIQ_WEBHOOK_SECRET` | later slices | Not used yet. |
 
 Never put a secret in the repository. `.env.example` lists names only.
@@ -141,6 +143,7 @@ it uses (above), plus `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM` and `ALERT_
 |---|---|---|---|
 | `cron-pruett` | `npm run cron:pruett` | `0 7,8 * * *` (07:00 and 08:00 UTC; the script runs only the one that is 2 am Central, so it is right in summer and winter) | `DATABASE_URL`, `PRUETT_FEED_URL`, `PRUETT_FEED_KEY`, `PRUETT_PRICE_LEVEL` (optional, default Builder), `ALERT_EMAILS`, `RESEND_API_KEY`, `EMAIL_FROM` |
 | `cron-companycam` | `npm run cron:companycam` | `*/30 * * * *` | `COMPANYCAM_ACCESS_TOKEN` |
+| `cron-receipts` | `npm run cron:receipts` (or `railway.receipts.json`) | `*/15 * * * *` | `GMAIL_MAILBOX`, `GMAIL_SERVICE_ACCOUNT_KEY`, `ANTHROPIC_API_KEY`, `RECEIPTS_MODEL` (optional). One pass over billing@ (up to 25 emails). Fails only when the pass fails (Gmail token refused, database down); a single unreadable email is retried and then sent to review |
 | `cron-hover` | `npm run cron:hover` | `*/30 * * * *` | the Hover connection variables (same as the app). Retries Hover jobs for booked roofing jobs; creates only free capture-only jobs, never orders a deliverable |
 
 `scripts/run-cron.ts` runs the job and watches it. The run **fails** (non-zero exit, shown red in Railway) and **emails
@@ -156,6 +159,30 @@ Other things to watch (set these up once):
 - **Uptime:** an external monitor on `https://<your address>/api/health` (alerts when it is not 200).
 - **Errors:** every unhandled server error is logged as one JSON line, `"event":"request.error"`, with method, route and error (never the query string or request body). In Railway's log search use `@level:error` or `request.error`. Cron failures log `cron.failed`; the sign-in limiter logs `rate_limit.store_failed` if its table is unavailable; migrations log `migrate.failed`.
 - **Railway's own deploy-failed notifications:** Project settings, Notifications (email or Slack) **[confirm in Railway]**.
+
+### 5.1 Receipt agent: Google Workspace setup (do once)
+
+The agent reads billing@ as a **service account with domain-wide delegation**, limited to three Gmail scopes. It only
+reads mail, creates its three labels and adds a label to a message; the code has no delete, trash, send, forward or draft
+call (`tests/gmail-client.test.ts` checks every request it makes).
+
+1. Google Cloud console (the project that holds the Google sign-in app is fine): enable the **Gmail API**. Create a
+   service account (e.g. `crm-receipts`), then under Keys add a JSON key and download it. Keep the file out of the repo.
+2. Google Workspace admin console: Security, Access and data control, API controls, **Manage domain-wide delegation**,
+   Add new: the service account's **client ID**, and exactly these scopes, comma-separated:
+   `https://www.googleapis.com/auth/gmail.readonly,https://www.googleapis.com/auth/gmail.labels,https://www.googleapis.com/auth/gmail.modify`
+   (modify is only for adding labels).
+3. Railway, on the web service and on `cron-receipts`: `GMAIL_MAILBOX=billing@aaqualityroofing.com`,
+   `GMAIL_SERVICE_ACCOUNT_KEY=` the output of `base64 -w0 key.json`, and `ANTHROPIC_API_KEY`.
+4. Optional now: set **Settings, Job costs** (the QuickBooks expense account for each kind of cost), used once
+   QuickBooks is connected.
+5. Check: as admin open **Receipts**, press "Check billing inbox now". The counts show, and in Gmail the messages get
+   `CRM/Applied`, `CRM/Needs review` or `CRM/Not a receipt`.
+
+If it goes wrong: the last check's status and error are on the Receipts page (admin), each email's outcome and error are
+in `receipt_emails`, and each pass is in `receipt_agent_runs`. "token exchange failed: 401/403 unauthorized_client"
+means the delegation (step 2) is missing or lists other scopes. To re-read an email, remove its `CRM/` label in Gmail
+**and** delete its `receipt_emails` row; the duplicate rule still stops the same invoice being counted twice.
 
 ## 6. Security notes
 

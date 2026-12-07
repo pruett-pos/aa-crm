@@ -4,10 +4,15 @@ import { hasRole, type Role } from "../auth/roles.ts";
 import { canTakeLeads } from "../leads/logic.ts";
 import { canManagePayouts } from "../commission/logic.ts";
 import { canSeeQueues } from "../queues/selection.ts";
+import { canSeeReviewQueue } from "../costs/review-reminders.ts";
 import { reportsFor } from "../reports/access.ts";
 import { en } from "../../i18n/en.ts";
 
-export type NavItem = { key: string; href: string; label: string };
+export type NavItem = {
+  key: string; href: string; label: string;
+  /** A count shown on the item (e.g. open material lists on the estimator's Home), with its spoken label. */
+  badge?: { count: number; label: string };
+};
 export type NavModel = {
   /** The bottom tab bar on phones and tablets. At most 5 entries, counting the "More" slot when `more` is not empty. */
   tabs: NavItem[];
@@ -32,6 +37,7 @@ const CATALOG: Def[] = [
   def("leads", "/leads", en.nav.leads, canTakeLeads),
   def("review", "/leads/review", en.nav.review, canTakeLeads),
   def("queues", "/queues", en.queues.navLabel, (r) => canSeeQueues(r)),
+  def("receipts", "/receipts", en.receipts.navLabel, canSeeReviewQueue),
   def("schedule", "/schedule", en.nav.schedule, (r) => hasRole(r, SCHEDULE_ROLES)),
   def("commissions", "/commissions", en.nav.commissions, (r) => hasRole(r, COMMISSION_ROLES)),
   def("payouts", "/commissions/payouts", en.nav.payouts, canManagePayouts),
@@ -58,6 +64,31 @@ export function navFor(role: Role): NavModel {
     tabs: mine.filter((i) => tabKeys.includes(i.key)),
     more: mine.filter((i) => !tabKeys.includes(i.key)),
   };
+}
+
+/**
+ * Put the estimator's open material list count on their Home item (sidebar and tab bar). Nothing for other roles or at
+ * zero. A reminder inside the CRM, never an email.
+ */
+export function withMaterialListBadge(nav: NavModel, role: Role, count: number): NavModel {
+  if (role !== "estimator") return nav;
+  return withBadge(nav, "home", count, en.home.materialLists.badgeLabel(count));
+}
+
+/**
+ * Put the number of receipts this person may review on their Receipts item (admin, accounting, Production Managers).
+ * Nothing at zero. A reminder inside the CRM, never an email.
+ */
+export function withReceiptBadge(nav: NavModel, role: Role, count: number): NavModel {
+  if (!canSeeReviewQueue(role)) return nav;
+  return withBadge(nav, "receipts", count, en.receipts.badgeLabel(count));
+}
+
+/** A count on one nav item, wherever it sits (sidebar, tab bar or More). Nothing at zero. */
+export function withBadge(nav: NavModel, key: string, count: number, label: string): NavModel {
+  if (count <= 0) return nav;
+  const add = (i: NavItem): NavItem => (i.key === key ? { ...i, badge: { count, label } } : i);
+  return { tabs: nav.tabs.map(add), more: nav.more.map(add) };
 }
 
 /** The item whose page the path belongs to: the longest matching href ("/" only matches itself). */

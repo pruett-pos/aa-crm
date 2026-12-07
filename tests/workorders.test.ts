@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import {
   WorkOrderError, addTask, createWorkOrders, createWorkOrdersFor, issueWorkOrder, onContractSigned, removeTask, reopenWorkOrder, setTaskNote,
-  setWorkOrderNotes, workOrderPdfData, workOrdersView, type SigningMailer,
+  setWorkOrderNotes, workOrderPdfData, workOrdersView,
 } from "../src/lib/workorders/logic.ts";
 import { MemoryWorkOrderStore } from "../src/lib/workorders/memory-store.ts";
 import { renderWorkOrderPdf, workOrderText } from "../src/lib/workorders/pdf.ts";
@@ -24,7 +25,10 @@ const acct: Actor = { id: "acct", role: "accounting" };
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof WorkOrderError ? e.code : `other:${String(e)}`));
 
-/** A two-trade signed job: roofing and siding, each with labor lines and materials still without colors. */
+/**
+ * A two-trade signed job: roofing and siding, each with labor lines. The shingles and the siding are "any color" (family)
+ * lines with no color SKU picked yet; the starter strip is a plain product line.
+ */
 function setup(over: Partial<Parameters<MemoryWorkOrderStore["addJob"]>[0]> = {}) {
   const s = new MemoryWorkOrderStore();
   const job = s.addJob({ divisions: ["roofing", "siding"], ...over });
@@ -40,15 +44,15 @@ function setup(over: Partial<Parameters<MemoryWorkOrderStore["addJob"]>[0]> = {}
   ]);
   s.setSource(job.id, "siding", [{ itemId: "s-inst", description: "Install siding", quantity: 18, unit: "sq" }]);
   s.setMaterials(job.id, "roofing", [
-    { itemId: "m1", description: "Architectural shingles", unit: "sq", quantity: 27, color: null },
-    { itemId: "m2", description: "Starter strip", unit: "bundle", quantity: 3, color: null },
+    { itemId: "m1", description: "Malarkey Highlander shingles", unit: "sq", quantity: 27, color: null, familyId: "f-hl" },
+    { itemId: "m2", description: "Starter strip", sku: "STARTER", unit: "bundle", quantity: 3, color: null },
   ]);
-  s.setMaterials(job.id, "siding", [{ itemId: "m3", description: "Vinyl siding", unit: "sq", quantity: 18, color: null }]);
-  s.estimators.set("est1", { email: "est1@example.com", name: "Estimator One" });
+  s.setMaterials(job.id, "siding", [{ itemId: "m3", description: "Vinyl siding", unit: "sq", quantity: 18, color: null, familyId: "f-vinyl" }]);
   return { s, job };
 }
 const color = (s: MemoryWorkOrderStore, jobId: string) => {
-  s.setColor(jobId, "roofing", "m1", "Charcoal"); s.setColor(jobId, "roofing", "m2", "Black"); s.setColor(jobId, "siding", "m3", "Sand");
+  s.pick(jobId, "roofing", "m1", { name: "MALARKEY HIGHLANDER BLACK", sku: "MAL-HL-BLK" }); s.setColor(jobId, "roofing", "m2", "Black");
+  s.pick(jobId, "siding", "m3", { name: "VINYL SIDING SAND", sku: "VS-SAND" });
 };
 
 // ---------- drafts ----------
@@ -112,29 +116,28 @@ test("no money anywhere on a work order", async () => {
 });
 
 // ---------- signing ----------
-test("signing: drafts are made and the estimator is told how many colors are needed", async () => {
+test("signing: drafts are made, and NO email goes to the estimator (reminders are in the CRM)", async () => {
   const { s, job } = setup();
-  s.needing = [{ jobId: job.id, missing: 3 }];
-  const mails: Parameters<SigningMailer>[0][] = [];
-  const r = await onContractSigned(s, async (m) => { mails.push(m); }, job.id);
-  assert.deepEqual([r.created, r.emailed], [["roofing", "siding"], true]);
-  assert.deepEqual(mails, [{ to: "est1@example.com", estimatorName: "Estimator One", jobNumber: 1, address: "100 Example Rd, West Plains, MO 65775", missing: 3 }]);
+  const r = await onContractSigned(s, job.id);
+  assert.deepEqual(r, { created: ["roofing", "siding"] });
+  assert.equal(onContractSigned.length, 2);                                                       // no mailer to pass any more
+  // The signing path sends only the customer's signed contract: no other email sender is imported or called.
+  const route = readFileSync("src/app/api/documents/[id]/sign/route.ts", "utf8");
+  const sent = [...route.matchAll(/\b(send[A-Z]\w*)\(/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(sent)], ["sendSignedContract"]);
+  const logic = readFileSync("src/lib/workorders/logic.ts", "utf8");
+  assert.ok(!/resend|sendMail|email\(/i.test(logic.slice(logic.indexOf("export async function onContractSigned"))));
+  const resend = readFileSync("src/integrations/resend/index.ts", "utf8");
+  assert.ok(!/material list|colors needed|enter the colors/i.test(resend));
 });
 
 test("signing: nothing that goes wrong here can throw (the signature stands)", async () => {
   const unsigned = setup({ contractSigned: false });
-  const r1 = await onContractSigned(unsigned.s, async () => { throw new Error("mail down"); }, unsigned.job.id);
-  assert.deepEqual([r1.created, r1.emailed], [[], false]);
-  const ok = setup();
-  const r2 = await onContractSigned(ok.s, async () => { throw new Error("mail down"); }, ok.job.id);
-  assert.deepEqual([r2.created, r2.emailed, ok.s.orders.length], [["roofing", "siding"], false, 2]);            // the work orders still exist
+  assert.deepEqual(await onContractSigned(unsigned.s, unsigned.job.id), { created: [] });
   const broken = setup();
   broken.s.transaction = async () => { throw new Error("db down"); };
-  const r3 = await onContractSigned(broken.s, async () => undefined, broken.job.id);
-  assert.deepEqual([r3.created, r3.emailed], [[], true]);                                                       // creation failed, the estimator is still told
-  const noEstimator = setup({ estimatorId: null });
-  assert.equal((await onContractSigned(noEstimator.s, async () => undefined, noEstimator.job.id)).emailed, false);
-  assert.equal((await onContractSigned(setup().s, async () => undefined, "nope")).emailed, false);
+  assert.deepEqual(await onContractSigned(broken.s, broken.job.id), { created: [] });
+  assert.deepEqual(await onContractSigned(setup().s, "nope"), { created: [] });
 });
 
 // ---------- who sees what ----------
@@ -143,11 +146,11 @@ test("view: managers see drafts with what's missing; a PM sees only their trade;
   await createWorkOrders(s, job.id, null);
   for (const who of [adm, est1]) {
     const v = await workOrdersView(s, who, job.id);
-    assert.deepEqual(v.orders.map((o) => [o.division, o.status, o.canEdit, o.canIssue, o.colorsMissing]), [["roofing", "draft", true, false, 2], ["siding", "draft", true, false, 1]]);
+    assert.deepEqual(v.orders.map((o) => [o.division, o.status, o.canEdit, o.canIssue, o.picksMissing]), [["roofing", "draft", true, false, 1], ["siding", "draft", true, false, 1]]);
     assert.equal(v.canCreate, false);
   }
   const pr = await workOrdersView(s, pmRoof, job.id);
-  assert.deepEqual(pr.orders.map((o) => [o.division, o.canEdit, o.canIssue, o.colorsMissing]), [["roofing", false, false, 0]]);
+  assert.deepEqual(pr.orders.map((o) => [o.division, o.canEdit, o.canIssue, o.picksMissing]), [["roofing", false, false, 0]]);
   assert.deepEqual((await workOrdersView(s, pmSide, job.id)).orders.map((o) => o.division), ["siding"]);
   for (const who of [est2, pmGutter, crew1, crew2, crew3, csr, acct]) assert.equal(await code(workOrdersView(s, who, job.id)), "forbidden", who.id);
   assert.equal(await code(workOrdersView(s, adm, "nope")), "not_found");
@@ -168,7 +171,7 @@ test("crew: only an ISSUED order for their own CONFIRMED trade, never a draft, n
   color(s, job.id);
   await issueWorkOrder(s, est1, job.id, "roofing");
   const v = await workOrdersView(s, crew1, job.id);
-  assert.deepEqual(v.orders.map((o) => [o.division, o.status, o.canEdit, o.canIssue, o.colorsMissing]), [["roofing", "issued", false, false, 0]]);
+  assert.deepEqual(v.orders.map((o) => [o.division, o.status, o.canEdit, o.canIssue, o.picksMissing]), [["roofing", "issued", false, false, 0]]);
   assert.ok(!JSON.stringify(v).includes("Dana") && !/customer|phone|email/i.test(JSON.stringify(v)));
   assert.equal(await code(workOrdersView(s, crew2, job.id)), "forbidden");                    // siding is still a draft and its trade isn't confirmed
   assert.equal(await code(workOrdersView(s, crew3, job.id)), "forbidden");
@@ -248,19 +251,36 @@ test("editing: no work order yet, a closed job, and a missing trade", async () =
 });
 
 // ---------- issue ----------
-test("issue: blocked until every material line of that trade has a color, and says how many", async () => {
+test("issue: blocked until every \"any color\" line of that trade has its color SKU, and says how many", async () => {
   const { s, job } = setup();
+  s.setMaterials(job.id, "roofing", [...s.materialLines.get(`${job.id}:roofing`)!, { itemId: "m4", description: "Malarkey ridge cap", unit: "bundle", quantity: 4, color: null, familyId: "f-ridge" }]);
   await createWorkOrders(s, job.id, null);
   const err = await issueWorkOrder(s, est1, job.id, "roofing").catch((e: WorkOrderError) => e);
-  assert.ok(err instanceof WorkOrderError && err.code === "colors_missing" && err.count === 2);
-  s.setColor(job.id, "roofing", "m1", "Charcoal");
+  assert.ok(err instanceof WorkOrderError && err.code === "material_list_incomplete" && err.count === 2);
+  s.pick(job.id, "roofing", "m1", { name: "MALARKEY HIGHLANDER BLACK", sku: "MAL-HL-BLK" });
   assert.equal((await issueWorkOrder(s, est1, job.id, "roofing").catch((e: WorkOrderError) => e) as WorkOrderError).count, 1);
-  s.setColor(job.id, "roofing", "m2", "   ");                                                       // blanks don't count
-  assert.equal(await code(issueWorkOrder(s, est1, job.id, "roofing")), "colors_missing");
-  s.setColor(job.id, "roofing", "m2", "Black");
+  s.setColor(job.id, "roofing", "m4", "Black");                                                      // free text is no pick
+  assert.equal(await code(issueWorkOrder(s, est1, job.id, "roofing")), "material_list_incomplete");
+  s.pick(job.id, "roofing", "m4", { name: "MALARKEY RIDGE BLACK", sku: "MAL-RC-BLK" });
+  assert.equal(await code(issueWorkOrder(s, est1, job.id, "roofing")), "ok");                       // the plain starter strip has no color: no block
+  assert.equal(s.orders.find((o) => o.division === "siding")!.status, "draft");                       // siding is separate: its SKU is still missing
+  assert.equal(await code(issueWorkOrder(s, est1, job.id, "siding")), "material_list_incomplete");
+});
+
+test("issue: an admin override of the trade lets it through", async () => {
+  const { s, job } = setup();
+  await createWorkOrders(s, job.id, null);
+  assert.equal(await code(issueWorkOrder(s, est1, job.id, "siding")), "material_list_incomplete");
+  s.overridden.add(`${job.id}:siding`);
+  assert.equal(await code(issueWorkOrder(s, est1, job.id, "siding")), "ok");
+  assert.equal(await code(issueWorkOrder(s, est1, job.id, "roofing")), "material_list_incomplete");   // only that trade
+});
+
+test("issue: a job with only plain product lines and no colors issues straight away", async () => {
+  const { s, job } = setup();
+  s.setMaterials(job.id, "roofing", [{ itemId: "m2", description: "Starter strip", unit: "bundle", quantity: 3, color: null }]);
+  await createWorkOrders(s, job.id, null);
   assert.equal(await code(issueWorkOrder(s, est1, job.id, "roofing")), "ok");
-  assert.equal(s.orders.find((o) => o.division === "siding")!.status, "draft");                       // siding is separate: its colors are still missing
-  assert.equal(await code(issueWorkOrder(s, est1, job.id, "siding")), "colors_missing");
 });
 
 test("issue: freezes it (no more edits), records who and when; a second issue is refused", async () => {
@@ -325,7 +345,7 @@ test("pdf data: only people who may see it; the crew gets nothing until it is is
   await issueWorkOrder(s, est1, job.id, "roofing", () => new Date("2026-10-15T14:00:00Z"));
   const d = await workOrderPdfData(s, crew1, job.id, "roofing");
   assert.deepEqual([d.status, d.issuedOn, d.installDate, d.crewLeaderName, d.tradeLabel], ["issued", "2026-10-15", "2026-10-20", "Crew One", "Roofing"]);
-  assert.deepEqual(d.materials.map((m) => [m.description, m.color]), [["Architectural shingles", "Charcoal"], ["Starter strip", "Black"]]);
+  assert.deepEqual(d.materials.map((m) => [m.description, m.sku, m.color]), [["MALARKEY HIGHLANDER BLACK", "MAL-HL-BLK", null], ["Starter strip", "STARTER", "Black"]]);
   assert.equal(await code(workOrderPdfData(s, crew1, job.id, "siding")), "not_found");
   assert.equal(await code(workOrderPdfData(s, adm, job.id, "gutters")), "not_found");
   assert.equal(await code(workOrderPdfData(s, adm, "nope", "roofing")), "not_found");
@@ -342,16 +362,17 @@ test("pdf text: tasks with quantities and units, notes, materials with colors, n
   const text = lines.join("\n");
   assert.equal(heading, "A&A Exterior Group - Work order");
   for (const expected of ["Job 1: Roofing", "Issued 2026-10-15", "Address: 100 Example Rd, West Plains, MO 65775", "Install date: 2026-10-20", "Crew leader: Crew One", "Gate code 1234",
-    "1. Tear off existing roof - 24.37 sq", "3. Dumpster - 1 ea", "Note: Drop it by the garage", "Architectural shingles - 27 sq - Charcoal", "Starter strip - 3 bundle - Black"]) assert.ok(text.includes(expected), expected);
+    "1. Tear off existing roof - 24.37 sq", "3. Dumpster - 1 ea", "Note: Drop it by the garage", "MALARKEY HIGHLANDER BLACK (SKU MAL-HL-BLK) - 27 sq", "Starter strip (SKU STARTER) - 3 bundle - Black"]) assert.ok(text.includes(expected), expected);
   assert.ok(!/\$|price|cost|rate|margin|customer|phone/i.test(text));
 });
 
-test("pdf text: a draft says so, and missing colors and dates are plain", async () => {
+test("pdf text: a draft says so, and missing color SKUs and dates are plain", async () => {
   const { s, job } = setup();
   s.trades.set(job.id, []);
   await createWorkOrders(s, job.id, null);
   const text = workOrderText(await workOrderPdfData(s, adm, job.id, "roofing")).lines.join("\n");
-  for (const expected of ["DRAFT - not issued yet", "Install date: not scheduled yet", "Crew leader: not assigned yet", "color not chosen yet"]) assert.ok(text.includes(expected), expected);
+  for (const expected of ["DRAFT - not issued yet", "Install date: not scheduled yet", "Crew leader: not assigned yet", "Malarkey Highlander shingles - 27 sq - color SKU not picked yet"]) assert.ok(text.includes(expected), expected);
+  assert.ok(text.split("\n").includes("Starter strip (SKU STARTER) - 3 bundle"));          // a plain line with no color is fine as it is
   assert.ok(!text.includes("Notes"));
 });
 

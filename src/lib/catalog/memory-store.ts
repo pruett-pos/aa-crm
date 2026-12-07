@@ -1,5 +1,6 @@
 import type { Product } from "../scopes/types.ts";
 import { searchProducts } from "./search.ts";
+import type { FamilyStore, ProductFamily } from "./families.ts";
 import { CatalogError, type CatalogStore, type ValidProduct } from "./service.ts";
 import { STALE_RUN_MS, type PriceChange, type PriceSyncPlan, type SyncProduct, type SyncRun, type SyncRunStore } from "./price-sync.ts";
 
@@ -99,4 +100,40 @@ export class MemorySyncRunStore implements SyncRunStore {
     const r = this.runs[this.runs.length - 1];
     return r ? { ...r } : null;
   }
+}
+
+/** In-memory families for tests. Shares the products of a MemoryCatalogStore. `usedFamilyIds`: families a scope or template uses. */
+export class MemoryFamilyStore implements FamilyStore {
+  families: ProductFamily[] = [];
+  usedFamilyIds = new Set<string>();
+  catalog: MemoryCatalogStore;
+  private n = 0;
+  constructor(catalog: MemoryCatalogStore) {
+    this.catalog = catalog;
+  }
+  async list() { return this.families.map((f) => ({ ...f })); }
+  async get(id: string) { const f = this.families.find((x) => x.id === id); return f ? { ...f } : null; }
+  async create(f: { name: string; unit: string; active: boolean; createdBy: string | null }) {
+    if (this.families.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) throw new CatalogError("invalid_product", "There is already a family with that name");
+    const rec = { id: `f${++this.n}`, name: f.name, unit: f.unit, active: f.active };
+    this.families.push(rec);
+    return { ...rec };
+  }
+  async update(id: string, f: { name: string; unit: string; active: boolean }) {
+    const rec = this.families.find((x) => x.id === id);
+    if (!rec) throw new CatalogError("not_found");
+    if (this.families.some((x) => x.id !== id && x.name.toLowerCase() === f.name.toLowerCase())) throw new CatalogError("invalid_product", "There is already a family with that name");
+    Object.assign(rec, f);
+    return { ...rec };
+  }
+  async remove(id: string) {
+    if (!this.families.some((x) => x.id === id)) throw new CatalogError("not_found");
+    if (this.usedFamilyIds.has(id)) throw new CatalogError("in_use", "A scope or a template still uses this family");
+    this.families = this.families.filter((x) => x.id !== id);
+    for (const p of this.catalog.products) if (p.familyId === id) p.familyId = null;
+  }
+  async setFamily(productIds: string[], familyId: string | null) {
+    for (const p of this.catalog.products) if (productIds.includes(p.id)) p.familyId = familyId;
+  }
+  async products() { return this.catalog.products.map((p) => ({ ...p })); }
 }

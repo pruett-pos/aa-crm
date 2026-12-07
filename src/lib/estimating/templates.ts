@@ -1,6 +1,6 @@
 import type { Measurements } from "../measurements/types.ts";
 import type { Division } from "../rules.ts";
-import { TIERS, type LineKind, type Product, type ScopeItemInput, type Tier } from "../scopes/types.ts";
+import { TIERS, type FamilyEntry, type LineKind, type Product, type ScopeItemInput, type Tier } from "../scopes/types.ts";
 
 /**
  * Scope templates: the lines a trade's scope usually has, and how each quantity is worked out from the job's measurements.
@@ -140,6 +140,8 @@ export type TemplateLine = {
   enabled: boolean;
   kind: LineKind;
   productId: string | null;
+  /** A material line may point at a product family (any color) instead of one product. */
+  familyId?: string | null;
   /** Labor and other lines. */
   description: string | null;
   unit: string | null;
@@ -193,9 +195,10 @@ const TIER_LABEL: Record<Tier, string> = { good: "Good", better: "Better", best:
  */
 export function applyTemplate(
   t: Pick<Template, "tiered" | "lines">, m: Measurements | null, products: Product[],
-  opts: { intoTier?: Tier; wasteBps?: number } = {},
+  opts: { intoTier?: Tier; wasteBps?: number; families?: readonly FamilyEntry[] } = {},
 ): { tiers: AppliedTier[]; leftOut: LeftOut[] } {
   const byId = new Map(products.filter((p) => p.active !== false).map((p) => [p.id, p]));
+  const families = new Map((opts.families ?? []).map((f) => [f.id, f]));
   const allProducts = new Map(products.map((p) => [p.id, p]));
   const tiers: AppliedTier[] = [];
   const leftOut: LeftOut[] = [];
@@ -209,10 +212,18 @@ export function applyTemplate(
     const items: DraftLine[] = [];
     let firstMaterial: string | null = null;
     for (const l of lines) {
-      const label = l.kind === "material" ? (l.productId ? allProducts.get(l.productId)?.name ?? "Product" : "Product") : (l.description ?? "Line");
+      const label = l.kind === "material"
+        ? (l.familyId ? families.get(l.familyId)?.name ?? "Product" : l.productId ? allProducts.get(l.productId)?.name ?? "Product" : "Product")
+        : (l.description ?? "Line");
       let unit: string | null = l.unit;
       const base: Omit<DraftLine, "quantity" | "status" | "explain" | "auto"> = { kind: l.kind };
-      if (l.kind === "material") {
+      if (l.kind === "material" && l.familyId) {
+        // A product family (any color): usable while at least one color is sold; the color SKU is picked after signing.
+        const f = families.get(l.familyId);
+        if (!f || !f.usable) { leftOut.push({ tier, label, reason: "no_product" }); continue; }
+        Object.assign(base, { familyId: f.id });
+        unit = f.unit;
+      } else if (l.kind === "material") {
         const p = l.productId ? byId.get(l.productId) : undefined;
         if (!p) { leftOut.push({ tier, label, reason: "no_product" }); continue; }
         Object.assign(base, { productId: p.id });

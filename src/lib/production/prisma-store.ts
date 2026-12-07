@@ -102,7 +102,14 @@ export function createPrismaProductionStore(db: PrismaClient): ProductionStore {
     },
     async listProducts(): Promise<ProductEntry[]> {
       const rows = await db.product.findMany();
-      return rows.map((p) => ({ id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder }));
+      return rows.map((p) => ({ id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, sku: p.pruettSku, familyId: p.familyId, active: p.active }));
+    },
+    async listOverrides(jobId) {
+      if (!UUID.test(jobId)) return [];
+      const rows = await db.materialListOverride.findMany({ where: { jobId }, orderBy: { createdAt: "asc" } });
+      const ids = [...new Set(rows.map((r) => r.actorId).filter((x): x is string => !!x))];
+      const names = new Map((ids.length ? await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : []).map((u) => [u.id, u.fullName]));
+      return rows.map((r) => ({ division: r.division as Division, reason: r.reason, actorName: r.actorId ? names.get(r.actorId) ?? null : null, at: r.createdAt }));
     },
 
     async listSchedule(range) {
@@ -164,9 +171,30 @@ export function createPrismaProductionStore(db: PrismaClient): ProductionStore {
           async setJobInstallDate(date) {
             await tx.job.update({ where: { id: jobId }, data: { installDate: date ? toDate(date) : null } });
           },
-          async chosenMaterialItemIds() {
-            const rows = await tx.scopeItem.findMany({ where: { kind: "material", scope: { jobId, selected: true } }, select: { id: true } });
-            return new Set(rows.map((r) => r.id));
+          async chosenMaterialLines() {
+            const rows = await tx.scopeItem.findMany({
+              where: { kind: "material", scope: { jobId, selected: true } },
+              select: { id: true, familyId: true, pickedProductId: true, scope: { select: { division: true } } },
+            });
+            return rows.map((r) => ({ id: r.id, division: r.scope.division as Division, familyId: r.familyId, pickedProductId: r.pickedProductId }));
+          },
+          async setPicks(items, actorId, at) {
+            for (const { itemId, productId } of items) {
+              await tx.scopeItem.update({
+                where: { id: itemId },
+                data: productId ? { pickedProductId: productId, pickedBy: actorId, pickedAt: at } : { pickedProductId: null, pickedBy: null, pickedAt: null },
+              });
+            }
+          },
+          async overriddenDivisions() {
+            return (await tx.materialListOverride.findMany({ where: { jobId }, select: { division: true } })).map((r) => r.division as Division);
+          },
+          async addOverride(division, reason, actorId) {
+            await tx.materialListOverride.upsert({
+              where: { jobId_division: { jobId, division } },
+              create: { jobId, division, reason, actorId },
+              update: { reason, actorId, createdAt: new Date() },
+            });
           },
           async setColors(items) {
             for (const { itemId, color } of items) await tx.scopeItem.update({ where: { id: itemId }, data: { color } });

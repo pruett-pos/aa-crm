@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { pickVoice } from "@/lib/roofus/voice.ts";
 
 type Props = {
-  lang?: string; title: string; dateLabel: string; quote: string; byline: string; speech: string; voice: boolean;
+  lang?: string; title: string; dateLabel: string; quote: string; byline: string; speech: string; voice: boolean; note?: string | null;
   t: { imageAlt: string; play: string; stop: string; close: string; cardLabel: string };
 };
 
 /** Daily welcome from Roofus. Closing it tells the server, which remembers it for the rest of the company-time day. */
-export function RoofusCard({ lang, title, dateLabel, quote, byline, speech, voice, t }: Props) {
+export function RoofusCard({ lang, title, dateLabel, quote, byline, speech, voice, note, t }: Props) {
   const [open, setOpen] = useState(true);
   const [speaking, setSpeaking] = useState(false);
   const [canSpeak, setCanSpeak] = useState(false);
@@ -61,6 +61,7 @@ export function RoofusCard({ lang, title, dateLabel, quote, byline, speech, voic
       <div className="roofus-body">
         <h2>{title}</h2>
         <p className="roofus-date">{dateLabel}</p>
+        {note && <p className="roofus-note">{note}</p>}
         <blockquote className="roofus-quote">{quote}<footer>{byline}</footer></blockquote>
         <div className="roofus-actions">
           {canSpeak && (

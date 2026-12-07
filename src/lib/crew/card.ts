@@ -15,7 +15,7 @@ export type CrewCardTrade = {
   installDate: string | null;
   /** The chosen package's title: the scope summary. */
   packageTitle: string | null;
-  materials: { description: string; unit: string; quantity: number; color: string | null; specialOrder: boolean }[];
+  materials: { description: string; sku: string | null; unit: string; quantity: number; color: string | null; specialOrder: boolean; needsPick: boolean }[];
   /** The issued work order for this trade, once there is one. */
   workOrder: { notes: string | null; tasks: { description: string; quantity: number; unit: string; note: string | null }[] } | null;
 };
@@ -41,7 +41,7 @@ export function buildCrewCard(a: {
       return {
         division: t.division, status: t.status, installDate: t.installDate,
         packageTitle: section?.packageTitle ?? null,
-        materials: (section?.lines ?? []).map((l) => ({ description: l.description, unit: l.unit, quantity: l.quantity, color: l.color, specialOrder: l.specialOrder })),
+        materials: (section?.lines ?? []).map((l) => ({ description: l.description, sku: l.sku, unit: l.unit, quantity: l.quantity, color: l.color, specialOrder: l.specialOrder, needsPick: l.needsPick })),
         workOrder: order ? { notes: order.notes, tasks: order.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, note: l.note })) } : null,
       };
     }),

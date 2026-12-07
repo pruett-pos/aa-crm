@@ -4,8 +4,10 @@ import { jobStageFromProduction } from "../src/lib/production/stages.ts";
 import { checkInstallDate } from "../src/lib/production/dates.ts";
 import { depositGateMet, jobRights, tradeRights } from "../src/lib/production/rights.ts";
 import { buildMaterialList, materialTable } from "../src/lib/production/materials.ts";
+import { missingPicks } from "../src/lib/production/material-gate.ts";
+import { MemoryAuditStore, recordAudit } from "../src/lib/audit/index.ts";
 import {
-  ProductionError, completeTrade, confirmInstall, mergeTrades, productionView, proposeInstall, recordMaterialsOrder,
+  ProductionError, completeTrade, overrideMaterialList, confirmInstall, mergeTrades, productionView, proposeInstall, recordMaterialsOrder,
   saveSelections, scheduleBoard, startTrade,
 } from "../src/lib/production/logic.ts";
 import { MemoryProductionStore } from "../src/lib/production/memory-store.ts";
@@ -152,7 +154,7 @@ test("materials: grouped by product and color, labor left out, quantities added"
   assert.ok(!roofing.lines.some((l) => l.description === "Install labor"));
   const siding = list.sections.find((x) => x.division === "siding")!;
   assert.deepEqual(siding.lines.map((l) => [l.description, l.color, l.quantity, l.specialOrder]), [["Vinyl siding", "Clay", 24, true]]);
-  assert.equal(list.missingColors, 1);                       // the 3 squares with no color yet
+  assert.equal(list.missingPicks, 0);                        // plain product lines never need a pick; their color is optional
 });
 
 test("materials: carries no price, cost or margin field anywhere", () => {
@@ -170,7 +172,7 @@ test("materials: limited to the trades asked for; CSV neutralises spreadsheet fo
   assert.deepEqual(only.sections.map((x) => x.division), ["siding"]);
   const csv = toCsv(materialTable(only, (d) => d));
   assert.match(csv, /'=HYPERLINK/);
-  assert.ok(csv.startsWith("Trade,Item,Color,Quantity,Unit,Special order"));
+  assert.ok(csv.startsWith("Trade,Item,SKU,Color,Quantity,Unit,Special order"));
 });
 
 // ---------- gates ----------
@@ -473,4 +475,129 @@ test("board: the needs-a-crew queue lists proposed trades; confirmed ones leave 
   await confirm(s, "roofing", "crew1", PM_ROOF);
   const after = await scheduleBoard(s, PM_ROOF, { from: "2026-10-19", to: "2026-10-25" });
   assert.deepEqual(after.needsCrew, []);
+});
+
+// ---------- product families: the material list picks and the gate ----------
+// Roofing is sold as "Malarkey Highlander shingles" (any color); the color SKU is picked after signing.
+function familyWorld(over: Partial<ProductionJob> = {}) {
+  const s = world(over);
+  s.products.push(
+    { id: "p-hl-black", name: "MALARKEY HIGHLANDER BLACK", sku: "MAL-HL-BLK", unit: "sq", specialOrder: false, familyId: "f-hl", active: true },
+    { id: "p-hl-storm", name: "MALARKEY HIGHLANDER STORM GRAY", sku: "MAL-HL-SG", unit: "sq", specialOrder: false, familyId: "f-hl", active: true },
+    { id: "p-hl-old", name: "MALARKEY HIGHLANDER SIENNA", sku: "MAL-HL-SI", unit: "sq", specialOrder: false, familyId: "f-hl", active: false },
+    { id: "p-other", name: "OTHER SHINGLE BLACK", sku: "OTH-BLK", unit: "sq", specialOrder: false, familyId: "f-other", active: true },
+  );
+  const fam = (id: string, quantity: number) => ({
+    id, kind: "material" as const, sortOrder: 0, productId: null, familyId: "f-hl", description: "Malarkey Highlander shingles",
+    quantity, unit: "sq", unitCostCents: 13_000, unitPriceCents: 21_667, color: null, pickedProductId: null,
+  });
+  s.chosen[0].items.push(fam("rf1", 30), fam("rf2", 2));
+  return s;
+}
+const pick = (s: MemoryProductionStore, itemId: string, productId: string | null, actor: Actor = EST1) =>
+  saveSelections(s, { actor, jobId: "j1", items: [{ itemId, productId }] }, NOW);
+
+test("material gate: only family lines without a pick count; overridden trades count none", () => {
+  const lines = [
+    { division: "roofing" as Division, familyId: "f", pickedProductId: null },
+    { division: "roofing" as Division, familyId: "f", pickedProductId: "p" },
+    { division: "roofing" as Division, familyId: null, pickedProductId: null },     // plain line, no color: never blocks
+    { division: "siding" as Division, familyId: "g", pickedProductId: null },
+  ];
+  assert.equal(missingPicks(lines), 2);
+  assert.equal(missingPicks(lines, { division: "roofing" }), 1);
+  assert.equal(missingPicks(lines, { overridden: ["siding"] }), 1);
+  assert.equal(missingPicks(lines, { division: "roofing", overridden: ["roofing"] }), 0);
+});
+
+test("picks: only an active color of the line's own family, only on family lines; signed price unchanged", async () => {
+  const s = familyWorld();
+  const before = s.chosen[0].items.map((i) => [i.id, i.unitCostCents, i.unitPriceCents, i.quantity, i.description]);
+  assert.equal(await code(pick(s, "rf1", "p-other")), "pick_invalid");          // another family
+  assert.equal(await code(pick(s, "rf1", "p-hl-old")), "pick_invalid");         // switched-off color
+  assert.equal(await code(pick(s, "rf1", "p-nope")), "pick_invalid");
+  assert.equal(await code(pick(s, "r1", "p-hl-black")), "pick_invalid");        // a plain product line takes no SKU
+  assert.equal(await code(pick(s, "rf1", "p-hl-black", EST2)), "forbidden");
+  assert.equal(await code(pick(s, "rf1", "p-hl-black", PM_ROOF)), "forbidden");
+  await pick(s, "rf1", "p-hl-storm");
+  const line = s.chosen[0].items.find((i) => i.id === "rf1")!;
+  assert.equal(line.pickedProductId, "p-hl-storm");
+  assert.equal(line.color, null);
+  assert.deepEqual(s.chosen[0].items.map((i) => [i.id, i.unitCostCents, i.unitPriceCents, i.quantity, i.description]), before);   // nothing priced changed
+  assert.deepEqual(s.chosen.map((x) => [x.costCents, x.saleCents, x.marginBps]), [[600_000, 1_000_000, 4000], [600_000, 1_000_000, 4000]]);
+  assert.deepEqual(s.picks.map((p) => [p.itemId, p.productId, p.actorId]), [["rf1", "p-hl-storm", "est1"]]);
+  await pick(s, "rf1", null);                                                    // can be cleared before the order
+  assert.equal(s.chosen[0].items.find((i) => i.id === "rf1")!.pickedProductId, null);
+});
+
+test("material list: a picked family line shows the SKU's name and number; an unpicked one says so", async () => {
+  const s = familyWorld();
+  let list = buildMaterialList(s.chosen, s.products);
+  let roof = list.sections.find((x) => x.division === "roofing")!;
+  assert.deepEqual(roof.lines.filter((l) => l.needsPick).map((l) => [l.description, l.sku, l.quantity]), [["Malarkey Highlander shingles", null, 32]]);
+  assert.equal(list.missingPicks, 1);
+  assert.match(toCsv(materialTable(list, (d) => d)), /Malarkey Highlander shingles \(color SKU not picked yet\)/);
+  await pick(s, "rf1", "p-hl-black");
+  await pick(s, "rf2", "p-hl-black");
+  list = buildMaterialList(s.chosen, s.products);
+  roof = list.sections.find((x) => x.division === "roofing")!;
+  assert.deepEqual(roof.lines.filter((l) => l.sku).map((l) => [l.description, l.sku, l.quantity, l.unit, l.color]), [["MALARKEY HIGHLANDER BLACK", "MAL-HL-BLK", 32, "sq", null]]);
+  assert.equal(list.missingPicks, 0);
+  assert.match(toCsv(materialTable(list, (d) => d)), /MALARKEY HIGHLANDER BLACK,MAL-HL-BLK,,32,sq/);
+  // The view's material-list panel offers the family's active colors only, and shows the pick.
+  const v = await productionView(s, EST1, "j1");
+  const line = v.selectionLines.find((l) => l.itemId === "rf1")!;
+  assert.deepEqual(line.options.map((o) => o.id), ["p-hl-black", "p-hl-storm"]);
+  assert.equal(line.pickedProductId, "p-hl-black");
+  assert.deepEqual(v.missingPicks, { roofing: 0, siding: 0 });
+});
+
+test("gate: the materials order and crew confirmation wait for every color SKU", async () => {
+  const s = familyWorld();
+  const err = await order(s).catch((e: ProductionError) => e);
+  assert.ok(err instanceof ProductionError && err.code === "material_list_incomplete" && err.count === 2);
+  assert.equal(s.jobs[0].materialsOrderedAt, null);
+  await pick(s, "rf1", "p-hl-black");
+  assert.equal(await code(order(s)), "material_list_incomplete");
+  await pick(s, "rf2", "p-hl-storm");
+  await order(s);                                                                // every family line picked
+  assert.equal(stage(s), "materials_ordered");
+  assert.equal(await code(pick(s, "rf1", "p-hl-storm")), "selections_locked");  // picks lock with the order
+  await propose(s, "roofing", "2026-10-22");
+  const { trade } = await confirm(s, "roofing", "crew1", PM_ROOF);
+  assert.equal(trade.status, "scheduled");
+});
+
+test("gate: confirming a trade is refused while its family lines have no SKU (e.g. an order recorded before families)", async () => {
+  const s = familyWorld({ materialsOrderedAt: new Date("2026-10-01T12:00:00Z"), poReference: "OLD", stage: "materials_ordered" });
+  await propose(s, "roofing", "2026-10-22");
+  assert.equal(await code(confirm(s, "roofing", "crew1", PM_ROOF)), "material_list_incomplete");
+  await propose(s, "siding", "2026-10-23");
+  const { trade } = await confirm(s, "siding", "crew2", PM_SIDE);              // the other trade has no family lines
+  assert.equal(trade.status, "scheduled");
+});
+
+test("override: admin only, with a reason; lets that trade through and is audited", async () => {
+  const s = familyWorld();
+  const audit = new MemoryAuditStore();
+  const ov = (actor: Actor, reason: string, division = "roofing") =>
+    overrideMaterialList(s, { actor, jobId: "j1", division, reason }, (e) => recordAudit({ id: actor.id, email: `${actor.id}@example.com` }, e, audit));
+  for (const who of [EST1, PM_ROOF, CSR]) assert.equal(await code(ov(who, "Customer is away, ordering the usual")), "forbidden", who.role);
+  assert.equal(await code(ov(ADMIN, "  ok ")), "reason_required");
+  assert.equal(await code(ov(ADMIN, "x".repeat(501))), "reason_required");
+  assert.equal(await code(ov(ADMIN, "Customer is away", "siding")), "nothing_to_override");
+  assert.equal(await code(ov(ADMIN, "Customer is away", "gutters")), "division_not_on_job");
+  const r = await ov(ADMIN, "Customer picks the color on delivery day");
+  assert.deepEqual(r, { division: "roofing", missing: 2 });
+  assert.equal(audit.rows.length, 1);                                            // refused attempts leave no audit entry
+  assert.deepEqual([audit.rows[0].action, audit.rows[0].actorId, audit.rows[0].entityId, audit.rows[0].details],
+    ["production.material_list_override", "adm", "j1", { division: "roofing", missing: 2, reason: "Customer picks the color on delivery day" }]);
+  assert.deepEqual(s.events.filter((e) => e.action === "material_list_override").map((e) => [e.division, e.actorId]), [["roofing", "adm"]]);
+  assert.deepEqual(s.overrides.map((o) => [o.division, o.reason, o.actorId]), [["roofing", "Customer picks the color on delivery day", "adm"]]);
+  await order(s);                                                                // the overridden trade no longer blocks
+  assert.equal(stage(s), "materials_ordered");
+  const v = await productionView(s, ADMIN, "j1");
+  assert.deepEqual(v.overrides.map((o) => [o.division, o.reason]), [["roofing", "Customer picks the color on delivery day"]]);
+  assert.equal(v.canOverride, false);                                            // ordered: nothing left to override
+  assert.equal(await code(ov(ADMIN, "Another reason here")), "selections_locked");
 });

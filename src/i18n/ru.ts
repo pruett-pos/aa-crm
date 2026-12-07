@@ -49,7 +49,7 @@ export const ru = {
     noPackage: "Пакет пока не выбран",
     materials: "Материалы",
     noMaterials: "Список материалов появится после подписания договора.",
-    noColor: "цвет не указан",
+    noColor: "артикул цвета ещё не выбран", // NEW (Dec 2026): "color SKU not picked yet"; needs native-speaker review
     specialOrder: "под заказ",
     tasks: "Что нужно сделать",
     workOrderNotes: "Заметки от офиса",

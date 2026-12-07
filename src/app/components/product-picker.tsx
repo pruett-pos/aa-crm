@@ -17,8 +17,10 @@ export function ProductPicker(props: {
   onPick: (p: SearchResult) => void;
   allowInactive?: boolean;
   label?: string;
+  /** Also offer product families ("any color"), listed first. Scope builder and template editor only. */
+  families?: boolean;
 }) {
-  const { selectedLabel, onPick, allowInactive } = props;
+  const { selectedLabel, onPick, allowInactive, families } = props;
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
@@ -35,7 +37,7 @@ export function ProductPicker(props: {
     const ctl = new AbortController();
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/products/search?q=${encodeURIComponent(text)}${inactive ? "&inactive=1" : ""}`, { signal: ctl.signal });
+        const res = await fetch(`/api/products/search?q=${encodeURIComponent(text)}${inactive ? "&inactive=1" : ""}${families ? "&families=1" : ""}`, { signal: ctl.signal });
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as { products: SearchResult[] };
         setHits(body.products); setActive(0); setState("done");
@@ -44,7 +46,7 @@ export function ProductPicker(props: {
       }
     }, DEBOUNCE_MS);
     return () => { clearTimeout(t); ctl.abort(); };
-  }, [q, typing, inactive]);
+  }, [q, typing, inactive, families]);
 
   function pick(p: SearchResult | undefined) {
     if (!p) return;
@@ -84,11 +86,18 @@ export function ProductPicker(props: {
           {state === "error" && <li className="search-note">{en.productSearch.failed}</li>}
           {state === "done" && hits.length === 0 && <li className="search-note">{en.productSearch.none}</li>}
           {hits.map((p, i) => (
-            <li key={p.id} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
+            <li key={`${p.kind ?? "product"}-${p.id}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
               <button type="button" tabIndex={-1} className={`search-hit${i === active ? " on" : ""}`} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>
+                {p.kind === "family" ? (
+                  <>
+                    <strong>{p.name}</strong> <span className="badge">{en.productSearch.anyColor}</span>
+                    <span className="search-sub">{en.productSearch.familyLine(p.colors ?? 0, p.unit)}</span>
+                  </>
+                ) : (<>
                 <strong>{p.name}</strong>{!p.active && <span className="muted"> · {en.catalog.inactive}</span>}
                 <span className="search-sub">{en.productSearch.line(p.sku, p.unit, money(p.retailCents))}{p.vendorSku ? ` · ${en.productSearch.vendorSku} ${p.vendorSku}` : ""}</span>
                 {(p.category || p.vendor) && <span className="search-sub">{[p.category, p.vendor].filter(Boolean).join(" · ")}</span>}
+                </>)}
               </button>
             </li>
           ))}

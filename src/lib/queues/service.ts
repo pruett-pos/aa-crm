@@ -1,7 +1,7 @@
 import type { AuthUser } from "../auth/store.ts";
 import type { JobOverviewStore } from "../jobs/types.ts";
 import { attachQueueNextSteps, canSeeQueues, listedQueueJobIds, selectQueues, type Queue } from "./selection.ts";
-import type { QueueStore } from "./types.ts";
+import type { QueueData, QueueStore } from "./types.ts";
 
 export class QueueError extends Error {
   code: "forbidden" | "not_found" | "wrong_stage" | "note_invalid";
@@ -10,14 +10,16 @@ export class QueueError extends Error {
 
 /** The four queues with each job's Next step, for admin and accounting only. */
 export async function loadQueues(
-  deps: { queues: QueueStore; overview: JobOverviewStore }, user: Pick<AuthUser, "id" | "role">, page = 0, now: Date = new Date(),
+  deps: { queues: QueueStore; overview: JobOverviewStore; receipts?: () => Promise<Pick<QueueData, "receipts" | "bills">> }, user: Pick<AuthUser, "id" | "role">, page = 0, now: Date = new Date(),
 ): Promise<Queue[]> {
   if (!canSeeQueues(user.role)) throw new QueueError("forbidden");
   const { queues: q } = deps;
   const [ready, owed, depreciation, companycam, hover, pruett, quickbooks] = await Promise.all([
     q.readyCandidates(), q.invoicedWithBalance(), q.depreciationQueue(), q.companycamFailures(), q.hoverFailures(), q.latestPruettFailure(), q.quickbooksErrors(),
   ]);
-  const queues = selectQueues({ ready, owed, depreciation, companycam, hover, pruett, quickbooks }, now, page);
+  // A receipts problem never breaks the other queues.
+  const receipts = deps.receipts ? await deps.receipts().catch(() => ({})) : {};
+  const queues = selectQueues({ ready, owed, depreciation, companycam, hover, pruett, quickbooks, ...receipts }, now, page);
   const facts = await deps.overview.getOverviews(listedQueueJobIds(queues));
   return attachQueueNextSteps(queues, { id: user.id, role: user.role }, facts);
 }

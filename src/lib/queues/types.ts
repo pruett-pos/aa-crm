@@ -1,4 +1,5 @@
 import type { JobRef } from "../home/types.ts";
+import type { ReceiptReminder } from "../costs/review-reminders.ts";
 
 /** A job in closeout with what the invoice gate needs about its punchlist and invoices. */
 export type ReadyRow = JobRef & {
@@ -29,7 +30,12 @@ export type QueueData = {
   hover: HoverFailRow[];
   pruett: PruettFail;
   quickbooks: QuickBooksEvent[];
+  /** Receipts waiting for review (all of them: admin and accounting see every receipt). */
+  receipts?: ReceiptReminder[];
+  /** QuickBooks bills that need a person: a failed create, or a voided cost whose bill is still live. */
+  bills?: BillQueueRow[];
 };
+export type BillQueueRow = { receiptId: string; status: "failed" | "void_needed"; supplierName: string; invoiceNumber: string; attempts: number; lastError: string | null; jobId: string | null };
 
 export interface QueueStore {
   readyCandidates(): Promise<ReadyRow[]>;

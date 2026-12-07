@@ -11,7 +11,7 @@ import { en } from "../../i18n/en.ts";
 import type { QueueData } from "./types.ts";
 
 export const QUEUE_ROLES = ["admin", "accounting"] as const satisfies readonly Role[];
-export const QUEUE_KEYS = ["ready", "payments", "depreciation", "sync"] as const;
+export const QUEUE_KEYS = ["ready", "payments", "depreciation", "receipts", "sync"] as const;
 export type QueueKey = (typeof QUEUE_KEYS)[number];
 export const STALE_FOLLOWUP_DAYS = 14;
 export const PAGE_SIZE = 50;
@@ -92,8 +92,33 @@ export function selectQueues(data: QueueData, now: Date, page = 0): Queue[] {
       };
     }), page),
 
+    receiptsQueue(data, page),
     syncQueue(data, now, page),
   ];
+}
+
+// Bills that need accounting first (a live QuickBooks bill for a voided cost matters most), then receipts oldest first.
+// A receipt waiting more than 3 days is flagged.
+function receiptsQueue(data: QueueData, page: number): Queue {
+  const entries: { sortAt: number; item: QueueItem }[] = [];
+  for (const b of data.bills ?? []) {
+    const voidNeeded = b.status === "void_needed";
+    entries.push({
+      sortAt: voidNeeded ? -2e15 : -1e15,
+      item: {
+        key: `bill:${b.receiptId}`, jobId: b.jobId, jobNumber: null, href: b.jobId ? `/jobs/${b.jobId}/costs` : "/receipts",
+        title: voidNeeded ? en.receipts.billNeedsVoid(`${b.supplierName} ${b.invoiceNumber}`) : en.receipts.billFailed(`${b.supplierName} ${b.invoiceNumber}`),
+        subtitle: null, note: voidNeeded ? en.receipts.billNeedsVoidNote(b.lastError) : en.receipts.billFailedNote(b.attempts, b.lastError), stage: null, flagged: true,
+      },
+    });
+  }
+  for (const r of data.receipts ?? []) {
+    entries.push({
+      sortAt: r.createdAt.getTime(),
+      item: { key: `receipt:${r.id}`, jobId: null, jobNumber: null, href: r.href, title: en.receipts.queueReview(r.supplierName, r.invoiceNumber), subtitle: null, note: en.receipts.homeNote(r.supplierName, money(r.totalCents), r.daysWaiting), stage: null, flagged: r.overdue },
+    });
+  }
+  return pack("receipts", entries, page);
 }
 
 function syncQueue(data: QueueData, now: Date, page: number): Queue {

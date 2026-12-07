@@ -85,13 +85,60 @@ Exit states: Lost (reason required), Cancelled after approval * (triggers cancel
 
 ## 8. Post-sale and production
 
-- Estimator enters color/material selections → material list generated from
-  the chosen package → sent to Pruett as a purchase order (later: directly into Pruett POS).
+- Scopes of work and templates never carry a color: they name a product family ("Malarkey Highlander shingles").
+  After signing, the estimator picks the exact color SKU for each family line on the **material list** → material
+  list generated from the chosen package with those SKUs → sent to Pruett as a purchase order (later: directly into
+  Pruett POS). Nothing is ordered, issued or confirmed until every family line has its SKU (admin can override).
 - Estimator schedules install date and hands off to crew leader.
 - Crews: subcontractors or employees; pay per square, hourly on odd jobs.
 - Change orders: crew leader requests in app → estimator presents to client → client e-signs.
 - Closeout punchlist (English/Russian) must be complete before invoicing.
 - Photos: link the CompanyCam project to the job (API), don't re-host.
+
+### Job costs and the receipt agent (Session 15)
+
+- **Actual costs** come from supplier receipts (Pruett, SRS, Beacon, ABC, others). Each receipt is stored once
+  (`cost_receipts`, unique on supplier + invoice number, ignoring case and spaces) and applied to one job and trade, or
+  split over several (`job_costs`). Credits and returns are negative. **Actual cost = the receipt's total with tax**;
+  subtotal and tax are kept and shown too.
+- **Costs tab** (`/jobs/[id]/costs`, from contract signed): per trade, planned cost (the selected scope's lines,
+  quantity × unit cost, by material / labor / other), actual cost and the difference, then job totals and **real margin
+  = contract − costs entered so far** (the page says so; margin drops as receipts arrive). Money math is in `rules.ts`
+  (`actualCostCents`, `costVarianceCents`, `actualMarginBps`, `receiptTotalsAddUp`, `splitAddsUp`, `splitReceiptParts`).
+- **Who sees it:** admin, accounting and the job's PM (its production manager, or the PM of one of its trades) see
+  everything; the job's own estimator sees totals only (no receipts, suppliers or lines); crew leaders and CSRs never.
+  Admin, accounting and the job's PM can add a cost by hand (PDF or photo, 10 MB). Only admin and accounting can move,
+  split again or void an applied receipt (void needs a reason).
+- **Receipt agent** reads billing@ every 15 minutes (Railway cron `cron:receipts`) and from the admin's "Check billing
+  inbox now" (at most 10 emails). Gmail is read through a Google Workspace service account; the client can only list,
+  read, create the three labels and add a label ("CRM/Applied", "CRM/Needs review", "CRM/Not a receipt"): **it never
+  deletes, sends or forwards mail**. Each message is recorded in `receipt_emails`, so it is never processed twice even
+  if labeling failed. Claude reads the email and its PDF or photos into a strict schema (model `claude-opus-5-5`,
+  `RECEIPTS_MODEL` overrides). A known-format parser can replace Claude for a supplier (`src/integrations/receipt-parsers`,
+  empty until an anonymized Pruett sample is in the repo).
+- **Prompt injection:** email and files are data, never instructions (system prompt; the email is wrapped in `<email>`
+  with that tag neutralised; the model has no tools). **Code, not the model, picks the job**, from the receipt's PO, job
+  field, ship-to and customer name only. If the model reports that the email tries to give instructions, it waits for a
+  person.
+- **Matching:** PO equal to the job's PO (100) > CRM job number written in the PO or job field (90) > exact ship-to
+  address (80) > customer last name + house number (50) > name alone (20). **Applied by the agent only when** exactly one
+  job scores 80 or more, no other job scores 50 or more, there is an invoice number, subtotal + tax = total (and lines
+  add up), the trade is known (one-trade job, or every SKU on the receipt is on that one trade's selected scope), and no
+  instructions. Otherwise **needs review** with the top 3 jobs and why. A duplicate invoice is labeled Applied and not
+  counted again. A failed read is retried 3 times, then goes to review as unreadable.
+- **Review, in the CRM only (no email):** `/receipts` shows the file beside the fields (editable), the suggestions and a
+  job search, with Apply, Split between jobs, Not a job cost and Void. A PM sees receipts on their trades plus every
+  receipt whose trade is unknown; admin and accounting see all. PMs get a "Receipts to review" home group and a count on
+  Receipts in the nav; accounting gets a Receipts tab in the office work queues. **After 3 days** a receipt turns amber
+  and also shows on the admin's home screen.
+- **QuickBooks bills** (`job_cost_bills`, `src/lib/costs/bills.ts`): one bill per receipt, vendor = supplier (found or
+  created), expense account per kind (Settings, Job costs), the CRM customer on each line, the file attached, a fixed
+  RequestId, and `qbo_bill_id` stored so a bill is never made twice. Voiding a cost whose bill exists marks it "void
+  needed"; the bill is voided through QuickBooks or stays in accounting's queue with the reason. **Until the QuickBooks
+  connection (PR #4) is merged, every bill waits as "waiting for QuickBooks".**
+- Audit: `cost.applied` (agent: no actor, with confidence and reason), `cost.created`, `cost.moved`, `cost.split`,
+  `cost.voided`, `receipt.not_a_job_cost`, `receipt.voided`, `receipt.fields_corrected`, `receipts.checked`,
+  `settings.cost_accounts_updated`.
 
 ## 9. Commission
 
@@ -116,6 +163,8 @@ outstanding depreciation, AR aging, commissions owed.
 | E-signature | built into the CRM (no vendor) | 1 |
 | Hover | in (measurements) | 2 |
 | CompanyCam | link | 2 |
+| Gmail (billing@) | in (supplier receipts; read and label only) | 2 |
+| Claude API | receipt reading (extraction only, no tools) | 2 |
 | Leap | one-time import of contacts, jobs, documents | 2 |
 | Twilio SMS/voice | appointment reminders, AI call answering | 3 |
 
@@ -192,7 +241,7 @@ outstanding depreciation, AR aging, commissions owed.
 - 2026-10 (slice 8, production scheduling):
   - Scheduling is per trade (division). Each trade has its own install date and crew leader. Trade status: not scheduled -> date proposed -> scheduled (confirmed with a crew leader) -> in production -> complete. The job is Scheduled when every trade is confirmed, In production when the first trade starts, and moves to Closeout when every trade is complete; stages never move backward.
   - The estimator (or admin) proposes the install date for each trade; that trade's Production Manager (or admin) assigns the crew leader and confirms it. Rescheduling is allowed until the trade starts. A crew leader booked twice on one day gets a warning, not a block.
-  - Gates: the estimator can enter colors, record the materials order and propose dates only after the contract is signed and the deposit is covered (or none is required), matching the contract's promise that the deposit comes before materials are ordered. The PM can confirm only after the materials order is recorded. Colors lock once the order is recorded and never change a price.
+  - Gates: the estimator can enter colors, record the materials order and propose dates only after the contract is signed and the deposit is covered (or none is required), matching the contract's promise that the deposit comes before materials are ordered. The PM can confirm only after the materials order is recorded. Colors lock once the order is recorded and never change a price. *(Changed 2026-12 by product families: see "product families and the material list" below.)*
   - The material list is built from each trade's chosen package: material lines grouped by product and color with quantities and a special-order flag; labor and other costs are left out and the list never contains a price, cost or margin. Until the Pruett link exists the purchase order is placed by hand and its number recorded in the CRM.
   - Visibility: the job's estimator and admin see the whole job; a PM sees and acts on the trades they manage; a crew leader sees only trades assigned to them (address, trade, date, material list; no prices, margin, customer name or phone) and can start and complete them. CSR and accounting have no production screens.
   - Starting a trade writes the job_stage_history row the "days from contract to install" report reads, so that report now has data. Every scheduling action is written to production_events.
@@ -230,10 +279,10 @@ outstanding depreciation, AR aging, commissions owed.
   - Labor and other scope lines now carry a unit (sq, lf, ea; 1 to 8 letters, default ea) so a work order can read "42 sq". The scope builder has a unit box on those lines. Material lines keep the catalog product's unit.
 - 2026-10 (slice 11 part C, colors at signing and work orders):
   - **Colors are entered right after the contract is signed**, not after the deposit. The job's estimator (or admin) enters them on the production page; ordering materials, scheduling and confirming trades still wait for the deposit exactly as before. This replaces the earlier rule that locked colors until the deposit was covered. Colors lock once the materials order is recorded.
-  - When a contract is signed the CRM makes a **draft work order for each trade** from that trade's chosen package (the labor lines and other costs, with quantities and units; materials are left out) and emails the job's estimator that colors are needed. Both are best effort: the signature stands whatever happens, and a failure is covered by the estimator's "Create work orders" button (safe to press again) and the jobs list's "Colors needed (N)" flag, which shows for admin and the job's own estimator until every material line has a color.
+  - When a contract is signed the CRM makes a **draft work order for each trade** from that trade's chosen package (the labor lines and other costs, with quantities and units; materials are left out) and emails the job's estimator that colors are needed. Both are best effort: the signature stands whatever happens, and a failure is covered by the estimator's "Create work orders" button (safe to press again) and the jobs list's "Colors needed (N)" flag, which shows for admin and the job's own estimator until every material line has a color. *(Changed 2026-12: the flag is "Material list needed (N)" and counts family lines with no color SKU picked; **no email is sent at signing any more**, the reminders are inside the CRM, see "product families and the material list".)*
   - A work order has **no price, cost, rate or margin anywhere** (the tables have no such columns), and its PDF shows the address, never the customer's name, phone or email. It carries: tasks with quantity and unit, an optional note per task, notes for the crew, the install date and crew leader once set, and the trade's materials with their colors.
   - The estimator reviews the draft: edits the crew notes, adds a note to any task, and can add tasks of their own (such as "pull the permit"). Tasks that came from the signed scope can be annotated but never removed or changed, so the work order always matches what the customer signed. Up to 60 tasks.
-  - **Issuing needs every material line of that trade to have a color**, and freezes the task list and notes. Admin only can reopen an issued order, and only before the crew starts the trade. Admin and the job's estimator create, edit and issue; the trade's PM can see drafts and issued orders; a crew leader sees an order only once it is issued AND the trade is confirmed and assigned to them (never a draft, never another crew's trade). CSRs, accounting and other estimators have no access. The PDF is only served to those same people, never as a public link.
+  - **Issuing needs every material line of that trade to have a color** *(changed 2026-12: now every "any color" family line needs its color SKU picked, and plain lines' colors are optional; see "product families and the material list")*, and freezes the task list and notes. Admin only can reopen an issued order, and only before the crew starts the trade. Admin and the job's estimator create, edit and issue; the trade's PM can see drafts and issued orders; a crew leader sees an order only once it is issued AND the trade is confirmed and assigned to them (never a draft, never another crew's trade). CSRs, accounting and other estimators have no access. The PDF is only served to those same people, never as a public link.
   - Not handled yet: crew pay on the work order (left off by decision), crew leaders marking tasks done, notifying a crew by text when an order is issued (Twilio slice), and re-issuing after a change order (change-order slice).
 - 2026-10 (going live on Railway, and what the real Hover taught us):
   - **Hosting:** the CRM runs as the `aa-crm` service in the `brilliant-surprise` project, `production` environment, deployed from GitHub `pruett-pos/aa-crm` branch `main`, with its own Postgres service there (private address, public access off). It starts with `npm start`, which first runs `scripts/setup-db.ts`: on an EMPTY database it creates the schema from `db/setup-production.sql` (schema + migrations 002 to 015 + the first admin) and does nothing once the `users` table exists. **A new migration must be added to `db/setup-production.sql` for fresh databases AND applied by hand to production** (this step never changes an existing database). Railway's pre-deploy setting did not run, so the guard is in the start command.
@@ -375,3 +424,31 @@ outstanding depreciation, AR aging, commissions owed.
   - **Migration:** 029 copies `roofing_assembly_lines` into one company "Roofing" template (tiered, used for the aerial ballpark) with the same formulas and coverages (blank coverage = the old default, 10% waste on shingles, underlayment and nails as the old default, labor squares to 2 decimals, labor feet rounded up, disabled rows stay disabled). `roofing_assembly_lines` is left untouched as a backup. A frozen copy of the old takeoff in the tests checks the template gives the same quantities and prices, and the aerial ballpark's existing tests pass unchanged against it. Settings > Roofing assemblies redirects to Settings > Templates; the "Build scopes" button and its route are gone, replaced by "Start from template". The aerial ballpark prices from the company roofing template marked "Use for the ballpark price", with the aerial waste setting replacing the line waste as before.
   - **Start from template (scope page):** lists the templates for the trade being edited (search by name) and adds their lines to the builder (a tiered template fills Good/Better/Best). Several templates can be added to one scope. Quantities come from the job's newest Hover or typed-in measurements only, never the aerial estimate (a test checks the code cannot reach it). A line whose measurement is missing is left blank and flagged "Needs measurement"; "enter on site" lines are blank and flagged; Save is blocked until blanks are filled. A line that comes out at zero (no valleys, say) is left out and listed.
   - **Auto with manual override:** each automatic quantity shows how it was worked out ("28.1 sq × 3 bundle/sq + 10% waste = 93"). Typing over it marks it "Manual" with "Reset to auto". The line's formula and the manual flag are saved on the scope line (`scope_items.auto_spec`, `qty_manual`). On save the server works every automatic, non-manual quantity out again from the newest measurements (the browser's number is not trusted). When the measurements change, the builder says how many automatic quantities would change; "Update quantities" updates them on every package (manual ones are kept, lines no longer needed are removed, lines whose measurement went missing are kept and listed), prices them again through `computeScope`, clears a changed package the customer had picked (as any edit does), and lists what changed.
+- 2026-12 (product families and the material list; migration 032; one new money rule):
+  - **Why:** Pruett lists one SKU per color (MALARKEY HIGHLANDER BLACK, HIGHLANDER STORM GRAY, RIDGEFLEX HEATHER 12" ...). The customer's scope and the templates must say "Malarkey Highlander shingles", never a color; the color is chosen after the contract is signed by picking the real color SKU, and that is required before anything is ordered.
+  - **Product family** (`product_families`; `products.family_id`): one product in several colors. Settings > Product catalog (admin only) creates, renames, switches off and deletes families and adds or takes out colors. All colors of a family use the family's unit; a product is in at most one family. **Suggest** groups active products not yet in a family whose names are the same once a color word is taken out (a list of single and multi-word colors in `src/lib/catalog/families.ts`, easy to extend), same unit, two or more colors. A family a scope or template line uses can't be deleted.
+  - **The nightly Pruett sync never writes `family_id`:** links survive price, name and active changes, and a new Pruett SKU joins no family until an admin adds it.
+  - **Family price (rules.ts `familyUnitCostCents`, tested):** the **highest** current cost (`materialUnitCostCents`) among the family's **active** colors, so a scope is never under-priced whatever color is picked. An inactive color is ignored; a family with no active color can't be used (refused in the scope builder, left out when a template is applied). The customer price still comes from the target margin. Shown in the catalog screen as "Price in scopes (highest color)". For the deposit, a family counts as special order if any active color is.
+  - **Scope and template lines** point at a product **or** a family (`scope_items.family_id`, `scope_template_lines.family_id`); a material line has exactly one (checked in code and by a database CHECK on new rows). Product search in the scope builder and template editor lists matching families first, marked "any color". A family line's description is the family name and it has no color, so the presentation, the scope and the contract PDF show the family name only, even after the pick. Existing product lines are unchanged.
+  - **Material list (production page; replaces "Colors and selections"):** the job's estimator or admin picks the exact color SKU for each family line from a dropdown of the family's active colors (`scope_items.picked_product_id`, `picked_by`, `picked_at`). Plain product lines need no pick; their free-text color stays for things like paint and trim coil but is **optional and blocks nothing** (decided by AL). Picking never changes the signed price. Picks lock once the materials order is recorded. The material list (screen and CSV, with a new SKU column), the work orders, their PDF and the crew card show the picked SKU's name and number; an unpicked line says "color SKU not picked yet".
+  - **The gate** (`src/lib/production/material-gate.ts`): recording the materials order (all trades), issuing a work order and confirming a trade (that trade) are refused with "material_list_incomplete" while a family line of that trade has no SKU picked. Previously only issuing was gated, and on every line's color.
+  - **Admin override:** an admin can let one trade go ahead without every SKU picked, with a reason (5 to 500 characters) (`material_list_overrides`; audit log `production.material_list_override` with the reason and count; a production event). Shown on the production page. Only before the materials order is recorded.
+  - **The jobs list flag** is now "Material list needed (N)", counting family lines without a pick (overridden trades excluded).
+  - **Reminders in the CRM, no email or text (decided by AL, step 5b):** the "colors needed" email to the estimator at signing is removed (the draft work orders are still made; the customer's signed-contract email is unchanged). A material list is **open** while a signed job (not lost, cancelled or ordered) has a family line with no color SKU picked in a trade with no admin override; it is counted from the contract's signed time in company (Central) calendar days (`src/lib/production/material-reminders.ts`, one query `openMaterialLists()`). While open:
+    - the estimator's home screen shows a **"Material lists to complete"** card at the top: each job with customer, address, date signed, items left to pick and a "Complete material list" button straight to the step (`/jobs/[id]/production#material-list`);
+    - the job page shows a banner **"Material list needed - N items"** to admin and the job's estimator;
+    - the jobs list shows "Material list needed (N)" (admin and the job's estimator);
+    - the estimator's nav shows a count badge on Home;
+    - Roofus's greeting adds one short line, "You have N material lists to complete.", and reads it aloud (estimators only).
+    - **After 2 days** the card, banner and flag turn amber. **After 4 days** the job also shows on the admin's home screen and on the home screen of the PM of each trade still open (Needs attention, "Material lists overdue"; a PM sees only their trades' items).
+- 2026-12 (job costs and the receipt agent; migration 033; new money rules in `rules.ts`):
+  - **Real margin counts only the costs entered so far** (contract − actual costs entered), decided by AL; the Costs
+    tab says so. Planned margin uses the selected scope's cost.
+  - **Actual cost is the receipt total with tax** (decided by AL). Subtotal and tax are stored and shown.
+  - A split shares tax by each part's share of the total; the last part takes the rounding (`splitReceiptParts`).
+  - Totals "add up" within 1 cent (`RECEIPT_ROUNDING_CENTS`). Parts of a split must add up exactly.
+  - One new dependency, `@anthropic-ai/sdk` (approved by AL). Gmail is called with plain `fetch` and a service-account
+    JWT signed with `node:crypto` (no Google SDK).
+  - Pruett receipts go through Claude like the others until an anonymized Pruett sample arrives; then a known-format
+    parser is added.
+  - The QuickBooks bill step is written against an interface and waits for PR #4.

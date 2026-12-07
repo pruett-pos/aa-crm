@@ -286,3 +286,20 @@ test("a zero retail price in the feed is skipped, not added", async () => {
   assert.deepEqual(skus(t.catalog), ["A"]);
   assert.equal(run.status, "warning");
 });
+
+test("product families: the nightly sync keeps family links, and a new SKU joins no family", async () => {
+  const t = setup([row("HL-BLK", 13_500), row("HL-SG", 14_000)]);
+  await t.sync();
+  find(t.catalog, "HL-BLK").familyId = "fam-hl";
+  find(t.catalog, "HL-SG").familyId = "fam-hl";
+  t.feed.items = [row("HL-BLK", 14_200, { description: "MALARKEY HIGHLANDER BLACK NEW NAME" }), row("HL-SG", 14_000, { active: false }), row("HL-WW", 13_500)];
+  await t.sync();
+  assert.equal(find(t.catalog, "HL-BLK").familyId, "fam-hl");          // price and name changed: still linked
+  assert.equal(find(t.catalog, "HL-BLK").retailCents, 14_200);
+  assert.equal(find(t.catalog, "HL-SG").familyId, "fam-hl");           // switched off by Pruett: still linked (just inactive)
+  assert.equal(find(t.catalog, "HL-SG").active, false);
+  assert.ok(!find(t.catalog, "HL-WW").familyId);                       // a new color SKU waits for the admin
+  t.feed.items = [];                                                   // an empty feed never clears links either
+  await t.sync().catch(() => undefined);
+  assert.equal(find(t.catalog, "HL-BLK").familyId, "fam-hl");
+});

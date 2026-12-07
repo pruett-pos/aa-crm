@@ -16,7 +16,12 @@ export default async function TemplatesPage() {
 
   const templates = await listTemplates(getTemplateStore(), user);
   const used = new Set(templates.flatMap((t) => t.lines.map((l) => l.productId).filter(Boolean)));
-  const products = (await getScopeStore().listProducts()).filter((p) => used.has(p.id)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, active: p.active !== false }));
+  const usedFamilies = new Set(templates.flatMap((t) => t.lines.map((l) => l.familyId).filter(Boolean)));
+  const products = [
+    ...(await getScopeStore().listProducts()).filter((p) => used.has(p.id)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, active: p.active !== false })),
+    // Families (any color) a template uses: same shape, so the editor can show their names.
+    ...(await getScopeStore().listFamilies()).filter((f) => usedFamilies.has(f.id)).map((f) => ({ id: f.id, name: f.name, unit: f.unit, active: f.usable })),
+  ];
   return (
     <>
       <p><Link href={user.role === "admin" ? "/settings" : "/"}>{en.templates.back}</Link></p>

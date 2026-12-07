@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   grossMarginBps, commissionRateBps, commissionEarnedCents,
   contingencyFeeCents, cancellationFeeCents, depositRequiredCents,
-  pruettPriceCents, materialUnitCostCents, routeCall, stagesFor, nextStage,
+  pruettPriceCents, materialUnitCostCents, familyUnitCostCents, routeCall, stagesFor, nextStage,
   priceForTargetMarginCents, scopeTotals, scopeCommissionRateBps,
   depositDueCents, balanceDueCents, wouldOverpay, parseDollarsToCents, netPayout, allocateDraws,
   INVOICE_TERMS_DAYS, addDays, invoiceGate, stageAfterPayment,
@@ -213,4 +213,59 @@ test("material cost: Pruett's own price when synced, otherwise retail less the B
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: null }), 8_800);
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: 8_799 }), 8_799);
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: 0 }), 0);
+});
+
+test("family price: the highest current cost among active members, so no color is under-priced", () => {
+  // Three colors of one shingle: Pruett costs differ by color.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500 }, { retailCents: 12_000, costCents: 11_200 }, { retailCents: 12_000, costCents: 10_900 }]), 11_200);
+  // An inactive member is ignored, even when it is the most expensive.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500 }, { retailCents: 20_000, costCents: 19_000, active: false }]), 10_500);
+  // A hand-entered member (no Pruett cost) is priced from retail less the Builder discount, and can be the highest.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500 }, { retailCents: 15_000, costCents: null }]), 13_200);
+  // No active member: the family can't be priced.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500, active: false }]), null);
+  assert.equal(familyUnitCostCents([]), null);
+});
+
+// ---- job costs (Session 15)
+import {
+  actualCostCents, costVarianceCents, actualMarginBps, receiptTotalsAddUp, splitAddsUp, splitReceiptParts, RECEIPT_ROUNDING_CENTS,
+} from "../src/lib/rules.ts";
+
+test("actual cost: applied costs with tax, credits reduce it, void costs never count", () => {
+  assert.equal(actualCostCents([
+    { totalCents: 108_250, status: "applied" },
+    { totalCents: -12_000, status: "applied" },     // a return
+    { totalCents: 50_000, status: "void" },
+  ]), 96_250);
+  assert.equal(actualCostCents([]), 0);
+});
+
+test("variance is actual minus planned; real margin is contract minus actual entered so far", () => {
+  assert.equal(costVarianceCents(400_000, 450_000), 50_000);
+  assert.equal(costVarianceCents(400_000, 350_000), -50_000);
+  assert.equal(actualMarginBps(1_000_000, 600_000), 4000);
+  assert.equal(actualMarginBps(1_000_000, 0), 10000);               // nothing entered yet: shows 100%, the tab says so
+  assert.equal(actualMarginBps(1_000_000, 1_100_000), -1000);       // lost money
+  assert.equal(actualMarginBps(0, 500), 0);
+});
+
+test("receipt totals add up within a cent, lines included", () => {
+  assert.equal(RECEIPT_ROUNDING_CENTS, 1);
+  assert.ok(receiptTotalsAddUp({ subtotalCents: 100_000, taxCents: 8_250, totalCents: 108_250 }));
+  assert.ok(receiptTotalsAddUp({ subtotalCents: 100_000, taxCents: 8_251, totalCents: 108_250 }));   // 1 cent rounding
+  assert.ok(!receiptTotalsAddUp({ subtotalCents: 100_000, taxCents: 8_000, totalCents: 108_250 }));
+  assert.ok(receiptTotalsAddUp({ subtotalCents: 100_000, taxCents: 0, totalCents: 100_000, lineAmountsCents: [60_000, 40_000] }));
+  assert.ok(!receiptTotalsAddUp({ subtotalCents: 100_000, taxCents: 0, totalCents: 100_000, lineAmountsCents: [60_000, 30_000] }));
+  assert.ok(receiptTotalsAddUp({ subtotalCents: -12_000, taxCents: -990, totalCents: -12_990 }));    // credit memo
+});
+
+test("a split uses the whole receipt and keeps subtotal + tax = total in every part", () => {
+  assert.ok(splitAddsUp(108_250, [54_125, 54_125]));
+  assert.ok(!splitAddsUp(108_250, [54_125, 54_124]));
+  assert.ok(!splitAddsUp(108_250, [108_250]));                      // one part is not a split
+  const parts = splitReceiptParts({ subtotalCents: 100_000, taxCents: 8_250, totalCents: 108_250 }, [70_000, 38_250]);
+  for (const p of parts) assert.equal(p.subtotalCents + p.taxCents, p.totalCents);
+  assert.equal(parts.reduce((n, p) => n + p.taxCents, 0), 8_250);
+  assert.equal(parts.reduce((n, p) => n + p.subtotalCents, 0), 100_000);
 });

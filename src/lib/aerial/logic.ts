@@ -6,7 +6,7 @@ import type { Measurements } from "../measurements/types.ts";
 import { logError, logInfo } from "../ops/log.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS } from "../rules.ts";
 import { ScopeInputError, computeScope } from "../scopes/service.ts";
-import type { Product, Tier } from "../scopes/types.ts";
+import type { FamilyEntry, Product, Tier } from "../scopes/types.ts";
 import type {
   AerialEstimate, AerialJob, AerialNumbers, AerialSegment, AerialSettings, AerialStore, CalibrationSource, Confidence,
 } from "./types.ts";
@@ -316,17 +316,17 @@ export type Ballpark = {
  * aerial estimate has no number for) are left out. Null when there is no such template or it can't price anything.
  * Computed when the page opens and never stored: it must not reach a job's scope, a contract or a material order.
  */
-export function ballpark(a: { estimate: Priced; settings: AerialSettings; template: Pick<Template, "tiered" | "lines"> | null; products: Product[] }): Ballpark | null {
+export function ballpark(a: { estimate: Priced; settings: AerialSettings; template: Pick<Template, "tiered" | "lines"> | null; products: Product[]; families?: FamilyEntry[] }): Ballpark | null {
   if (!(a.estimate.roofAreaSqft > 0) || !a.template) return null;
   const wastePct = a.settings.wasteBps / 100;
   const products = a.products.filter((p) => p.active !== false);
-  const { tiers } = applyTemplate(a.template, aerialMeasurements(a.estimate, a.settings), products, { wasteBps: a.settings.wasteBps });
+  const { tiers } = applyTemplate(a.template, aerialMeasurements(a.estimate, a.settings), products, { wasteBps: a.settings.wasteBps, families: a.families });
   const priced: Ballpark["tiers"] = [];
   for (const t of tiers) {
     const items = readyItems(t.items);
     if (items.length === 0) continue;
     try {
-      const scope = computeScope({ division: "roofing", tier: t.tier, title: t.title, targetMarginBps: SCOPE_DEFAULT_TARGET_MARGIN_BPS, items }, products, ["roofing"]);
+      const scope = computeScope({ division: "roofing", tier: t.tier, title: t.title, targetMarginBps: SCOPE_DEFAULT_TARGET_MARGIN_BPS, items }, products, ["roofing"], a.families);
       if (scope.saleCents > 0) priced.push({ tier: t.tier, saleCents: scope.saleCents });
     } catch (e) {
       if (!(e instanceof ScopeInputError)) throw e;

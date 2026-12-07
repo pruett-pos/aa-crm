@@ -7,6 +7,7 @@ import { localDate } from "../commission/periods.ts";
 import { nextStep, type NextStep } from "../jobs/next-step.ts";
 import type { JobOverviewData } from "../jobs/types.ts";
 import { en } from "../../i18n/en.ts";
+import type { ReceiptReminder } from "../costs/review-reminders.ts";
 import type {
   AppointmentRow, AttentionData, CrewTradeRow, JobRef, JobType, OpenJobRow, PmCandidateRow, WonRow,
 } from "./types.ts";
@@ -30,14 +31,15 @@ const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currenc
 // ---------- Needs attention ----------
 export const GROUP_KEYS = [
   "contractsUnsigned", "depositsDue", "invoicesPastDue", "depreciation", "syncErrors", "staleJobs", "reviewQueue", "waitingOnYou",
+  "materialListsOverdue", "receiptsToReview", "receiptsOverdue",
 ] as const;
 export type GroupKey = (typeof GROUP_KEYS)[number];
 
 /** Which groups each role gets, in order. Follows who may see money (admin, accounting) and which jobs (PM: their divisions). */
 export const GROUPS_BY_ROLE: Record<Role, readonly GroupKey[]> = {
-  admin: ["contractsUnsigned", "depositsDue", "invoicesPastDue", "depreciation", "syncErrors", "staleJobs", "reviewQueue"],
+  admin: ["materialListsOverdue", "receiptsOverdue", "contractsUnsigned", "depositsDue", "invoicesPastDue", "depreciation", "syncErrors", "staleJobs", "reviewQueue"],
   accounting: ["depositsDue", "invoicesPastDue", "depreciation", "staleJobs"],
-  production_manager: ["waitingOnYou", "staleJobs"],
+  production_manager: ["waitingOnYou", "receiptsToReview", "materialListsOverdue", "staleJobs"],
   csr: [], estimator: [], crew_leader: [],
 };
 
@@ -50,6 +52,8 @@ export type AttentionItem = {
   subtitle: string | null;
   note: string;
   stage: string | null;
+  /** Shown amber: has waited too long. */
+  flagged?: boolean;
   /** Filled in by attachNextSteps. */
   nextStep?: NextStep | null;
 };
@@ -125,8 +129,28 @@ export function selectNeedsAttention(ctx: AttentionContext, data: AttentionData,
 
     waitingOnYou: () => pack("waitingOnYou", (data.pmWaiting ?? [])
       .map((r) => ({ sortAt: r.since.getTime(), item: jobItem(r, en.home.notes.waitingSince(ageDays(r.since, now)), "wait") }))),
+
+    // Already narrowed to 4+ days and (for a PM) their trades by homeReminders() in production/material-reminders.ts.
+    materialListsOverdue: () => pack("materialListsOverdue", (data.materialListsOverdue ?? []).map((r) => ({
+      sortAt: r.signedAt.getTime(),
+      item: { ...jobItem({ ...r, stage: "", jobType: "retail" }, en.home.notes.materialListOverdue(r.itemsLeft, r.daysOpen), "matlist"), href: r.href, stage: null },
+    }))),
+
+    // Already narrowed to what this person may review by homeReceipts() in costs/review-reminders.ts.
+    receiptsToReview: () => pack("receiptsToReview", (data.receiptsToReview ?? []).map(receiptEntry)),
+    receiptsOverdue: () => pack("receiptsOverdue", (data.receiptsOverdue ?? []).map(receiptEntry)),
   };
   return GROUPS_BY_ROLE[ctx.role].map((k) => build[k]());
+}
+
+function receiptEntry(r: ReceiptReminder): { sortAt: number; item: AttentionItem } {
+  return {
+    sortAt: r.createdAt.getTime(),
+    item: {
+      key: `receipt:${r.id}`, jobId: null, jobNumber: null, href: r.href, title: `${r.supplierName} ${r.invoiceNumber}`, subtitle: null,
+      note: en.receipts.homeNote(r.supplierName, money(r.totalCents), r.daysWaiting), stage: null, flagged: r.overdue,
+    },
+  };
 }
 
 /** Of the jobs in PM-relevant stages, the ones whose next step is something this Production Manager can do right now. */

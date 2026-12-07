@@ -103,7 +103,7 @@ export function ProductionClient({ view, lang }: { view: ProductionView; lang: s
 
       {/* Material list picks (estimator and admin). Locked once the materials are ordered. */}
       {view.rights.canEditSelections && view.selectionLines.length > 0 && (
-        <div className="panel noprint">
+        <div className="panel noprint" id="material-list">
           <h2>{L.production.colorsTitle}</h2>
           <p className="muted small-text">{ordered ? L.production.locked : L.production.colorsHelp}</p>
           <table className="lines">

@@ -9,9 +9,11 @@ export interface RoofusStore {
   setVoice(userId: string, on: boolean): Promise<void>;
 }
 
-export async function loadGreeting(store: RoofusStore, user: { id: string; fullName: string; lang?: string | null }, now: Date): Promise<Greeting> {
+export async function loadGreeting(
+  store: RoofusStore, user: { id: string; fullName: string; lang?: string | null }, now: Date, extra: { materialLists?: number } = {},
+): Promise<Greeting> {
   const row = await store.get(user.id);
-  return greetingFor({ fullName: user.fullName, now, seenOn: row?.seenOn ?? null, voice: row?.voice ?? true, lang: user.lang });
+  return greetingFor({ fullName: user.fullName, now, seenOn: row?.seenOn ?? null, voice: row?.voice ?? true, lang: user.lang, materialLists: extra.materialLists });
 }
 
 /** Closes today's card for this person. The server picks the day, never the client. */

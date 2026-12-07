@@ -180,6 +180,7 @@ export const en = {
       staleJobs: { title: "No activity in 14 days", empty: "Open jobs where nothing has happened for 14 days will show here." },
       reviewQueue: { title: "Online leads to review", empty: "Leads from the website form wait here until a CSR confirms the market and routes them." },
       waitingOnYou: { title: "Waiting on you", empty: "Jobs on your trades where the next step is yours (confirm crew and dates, start or finish work, punchlist) will show here." },
+      materialListsOverdue: { title: "Material lists overdue", empty: "Signed jobs whose material list is still not complete 4 days after signing will show here." },
     },
     notes: {
       contractUnsigned: (days: number) => `Contract prepared ${plural(days, "day")} ago, not signed`,
@@ -194,6 +195,19 @@ export const en = {
       reviewQueue: (n: number) => (n === 1 ? "1 lead is waiting for review" : `${n} leads are waiting for review`),
       reviewQueueHint: "Open the review list to confirm the market and route each one.",
       waitingSince: (days: number) => (days <= 0 ? "Waiting since today" : `Waiting ${plural(days, "day")}`),
+      materialListOverdue: (items: number, days: number) => `${plural(items, "item")} left to pick, signed ${plural(days, "day")} ago`,
+    },
+    // Material list reminders: inside the CRM only, never an email or text.
+    materialLists: {
+      title: "Material lists to complete",
+      help: "Pick the exact color SKU for each \"any color\" line. Nothing can be ordered until the list is complete.",
+      signed: (date: string) => `Signed ${date}`,
+      itemsLeft: (n: number) => `${plural(n, "item")} left to pick`,
+      openFor: (days: number) => (days <= 0 ? "Signed today" : `Open ${plural(days, "day")}`),
+      complete: "Complete material list",
+      banner: (n: number) => `Material list needed - ${plural(n, "item")}`,
+      badgeLabel: (n: number) => (n === 1 ? "1 material list to complete" : `${n} material lists to complete`),
+      roofusLine: (n: number) => (n === 1 ? "You have 1 material list to complete." : `You have ${n} material lists to complete.`),
     },
     appointmentTypes: { free_inspection: "Free inspection", insurance_inspection: "Insurance inspection", condition_report: "Paid condition report" },
     estimator: {

@@ -1,5 +1,4 @@
 import { Resend } from "resend";
-import { materialListEmail } from "../../lib/workorders/logic.ts";
 
 /** Email the customer their signed contract. Throws on failure; the caller decides how to report it. */
 export async function sendSignedContract(to: string, customerName: string, jobNumber: number, pdf: Uint8Array): Promise<void> {
@@ -43,21 +42,6 @@ export async function sendInvoiceEmail(a: {
       : `Hello ${a.customerName},\n\nThank you for choosing A&A Exterior Group. Your invoice is attached, marked paid in full.`,
     attachments: [{ filename: `invoice-${a.invoiceNumber}.pdf`, content: Buffer.from(a.pdf) }],
   });
-  if (error) throw new Error(`Resend failed: ${error.message}`);
-}
-
-/** Tell the job's estimator a contract was signed and the material list is theirs to pick. Throws on failure; the caller ignores it. */
-export async function sendMaterialListNeededEmail(a: { to: string; estimatorName: string; jobNumber: number; address: string; missing: number }): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    if (process.env.NODE_ENV === "production") throw new Error("RESEND_API_KEY is not set");
-    console.log(`[dev] job ${a.jobNumber} signed: ${a.estimatorName} would be told to pick the material list (${a.missing} lines) at ${a.to}`);
-    return;
-  }
-  const from = process.env.EMAIL_FROM;
-  if (!from) throw new Error("EMAIL_FROM is not set");
-  const { subject, text } = materialListEmail(a);
-  const { error } = await new Resend(apiKey).emails.send({ from, to: a.to, subject, text });
   if (error) throw new Error(`Resend failed: ${error.message}`);
 }
 

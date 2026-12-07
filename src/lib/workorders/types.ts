@@ -52,6 +52,15 @@ export type SourceLine = { itemId: string; description: string; quantity: number
  */
 export type MaterialLine = { description: string; sku?: string | null; unit: string; quantity: number; color: string | null; needsPick?: boolean };
 
+/** A signed job whose material list still has "any color" lines without a color SKU. */
+export type OpenMaterialList = {
+  jobId: string; jobNumber: number; customerName: string; address: string; estimatorId: string | null;
+  /** When the contract was signed: the reminders count days open from here. */
+  signedAt: Date;
+  /** Trades with lines left to pick, and how many. */
+  trades: { division: Division; missing: number }[];
+};
+
 export type NewLine = { sourceItemId: string | null; description: string; quantity: number; unit: string; note: string | null };
 
 /** Everything done to one job's work orders runs inside this, with the job locked. */
@@ -79,9 +88,10 @@ export interface WorkOrderStore {
   materials(jobId: string, division: Division): Promise<MaterialLine[]>;
   /** How many "any color" lines of this trade's chosen package still have no color SKU picked (0 when overridden). */
   picksMissing(jobId: string, division: Division): Promise<number>;
-  /** The job's estimator, for the "material list needed" email. */
-  estimatorContact(jobId: string): Promise<{ email: string; name: string } | null>;
-  /** Signed jobs whose chosen packages still have "any color" lines with no color SKU picked (not yet ordered, not closed). */
-  jobsNeedingMaterialList(): Promise<{ jobId: string; missing: number }[]>;
+  /**
+   * Signed jobs whose material list is still open: "any color" lines with no color SKU picked, per trade (trades an admin
+   * overrode left out), not yet ordered, not closed. The one source for the in-CRM reminders.
+   */
+  openMaterialLists(): Promise<OpenMaterialList[]>;
   transaction<T>(jobId: string, fn: (tx: WorkOrderTx) => Promise<T>): Promise<T>;
 }

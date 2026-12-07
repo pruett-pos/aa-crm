@@ -1,4 +1,5 @@
 import type { Division } from "../rules.ts";
+import type { MaterialReminder } from "../production/material-reminders.ts";
 
 export type JobType = "retail" | "insurance" | "condition_report";
 
@@ -38,6 +39,8 @@ export type AttentionData = {
   pruett?: PruettRun;
   companycamErrors?: CompanyCamErrorRow[];
   hoverErrors?: HoverErrorRow[];
+  /** Open material lists past the escalation point, already limited to what this person should see. */
+  materialListsOverdue?: MaterialReminder[];
 };
 
 export type AppointmentRow = JobRef & { appointmentAt: Date; phone: string | null; estimatorName: string | null };

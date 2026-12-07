@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import {
   WorkOrderError, addTask, createWorkOrders, createWorkOrdersFor, issueWorkOrder, onContractSigned, removeTask, reopenWorkOrder, setTaskNote,
-  materialListEmail, setWorkOrderNotes, workOrderPdfData, workOrdersView, type SigningMailer,
+  setWorkOrderNotes, workOrderPdfData, workOrdersView,
 } from "../src/lib/workorders/logic.ts";
 import { MemoryWorkOrderStore } from "../src/lib/workorders/memory-store.ts";
 import { renderWorkOrderPdf, workOrderText } from "../src/lib/workorders/pdf.ts";
@@ -47,7 +48,6 @@ function setup(over: Partial<Parameters<MemoryWorkOrderStore["addJob"]>[0]> = {}
     { itemId: "m2", description: "Starter strip", sku: "STARTER", unit: "bundle", quantity: 3, color: null },
   ]);
   s.setMaterials(job.id, "siding", [{ itemId: "m3", description: "Vinyl siding", unit: "sq", quantity: 18, color: null, familyId: "f-vinyl" }]);
-  s.estimators.set("est1", { email: "est1@example.com", name: "Estimator One" });
   return { s, job };
 }
 const color = (s: MemoryWorkOrderStore, jobId: string) => {
@@ -116,38 +116,28 @@ test("no money anywhere on a work order", async () => {
 });
 
 // ---------- signing ----------
-test("signing: the email asks for the material list and counts the lines needing a color SKU", () => {
-  const one = materialListEmail({ estimatorName: "Estimator One", jobNumber: 7, address: "100 Example Rd", missing: 1 });
-  assert.equal(one.subject, "Job 7 is signed: pick the material list");
-  assert.match(one.text, /1 line still needs a color SKU picked\./);
-  assert.match(materialListEmail({ estimatorName: "E", jobNumber: 7, address: "x", missing: 3 }).text, /3 lines still need a color SKU picked\./);
-  assert.ok(!/still need/.test(materialListEmail({ estimatorName: "E", jobNumber: 7, address: "x", missing: 0 }).text));
-  assert.ok(!/colors?\b(?! SKU)/i.test(one.subject));
-});
-
-test("signing: drafts are made and the estimator is told how many color SKUs are needed", async () => {
+test("signing: drafts are made, and NO email goes to the estimator (reminders are in the CRM)", async () => {
   const { s, job } = setup();
-  s.needing = [{ jobId: job.id, missing: 3 }];
-  const mails: Parameters<SigningMailer>[0][] = [];
-  const r = await onContractSigned(s, async (m) => { mails.push(m); }, job.id);
-  assert.deepEqual([r.created, r.emailed], [["roofing", "siding"], true]);
-  assert.deepEqual(mails, [{ to: "est1@example.com", estimatorName: "Estimator One", jobNumber: 1, address: "100 Example Rd, West Plains, MO 65775", missing: 3 }]);
+  const r = await onContractSigned(s, job.id);
+  assert.deepEqual(r, { created: ["roofing", "siding"] });
+  assert.equal(onContractSigned.length, 2);                                                       // no mailer to pass any more
+  // The signing path sends only the customer's signed contract: no other email sender is imported or called.
+  const route = readFileSync("src/app/api/documents/[id]/sign/route.ts", "utf8");
+  const sent = [...route.matchAll(/\b(send[A-Z]\w*)\(/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(sent)], ["sendSignedContract"]);
+  const logic = readFileSync("src/lib/workorders/logic.ts", "utf8");
+  assert.ok(!/resend|sendMail|email\(/i.test(logic.slice(logic.indexOf("export async function onContractSigned"))));
+  const resend = readFileSync("src/integrations/resend/index.ts", "utf8");
+  assert.ok(!/material list|colors needed|enter the colors/i.test(resend));
 });
 
 test("signing: nothing that goes wrong here can throw (the signature stands)", async () => {
   const unsigned = setup({ contractSigned: false });
-  const r1 = await onContractSigned(unsigned.s, async () => { throw new Error("mail down"); }, unsigned.job.id);
-  assert.deepEqual([r1.created, r1.emailed], [[], false]);
-  const ok = setup();
-  const r2 = await onContractSigned(ok.s, async () => { throw new Error("mail down"); }, ok.job.id);
-  assert.deepEqual([r2.created, r2.emailed, ok.s.orders.length], [["roofing", "siding"], false, 2]);            // the work orders still exist
+  assert.deepEqual(await onContractSigned(unsigned.s, unsigned.job.id), { created: [] });
   const broken = setup();
   broken.s.transaction = async () => { throw new Error("db down"); };
-  const r3 = await onContractSigned(broken.s, async () => undefined, broken.job.id);
-  assert.deepEqual([r3.created, r3.emailed], [[], true]);                                                       // creation failed, the estimator is still told
-  const noEstimator = setup({ estimatorId: null });
-  assert.equal((await onContractSigned(noEstimator.s, async () => undefined, noEstimator.job.id)).emailed, false);
-  assert.equal((await onContractSigned(setup().s, async () => undefined, "nope")).emailed, false);
+  assert.deepEqual(await onContractSigned(broken.s, broken.job.id), { created: [] });
+  assert.deepEqual(await onContractSigned(setup().s, "nope"), { created: [] });
 });
 
 // ---------- who sees what ----------

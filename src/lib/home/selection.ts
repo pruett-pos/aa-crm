@@ -30,14 +30,15 @@ const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currenc
 // ---------- Needs attention ----------
 export const GROUP_KEYS = [
   "contractsUnsigned", "depositsDue", "invoicesPastDue", "depreciation", "syncErrors", "staleJobs", "reviewQueue", "waitingOnYou",
+  "materialListsOverdue",
 ] as const;
 export type GroupKey = (typeof GROUP_KEYS)[number];
 
 /** Which groups each role gets, in order. Follows who may see money (admin, accounting) and which jobs (PM: their divisions). */
 export const GROUPS_BY_ROLE: Record<Role, readonly GroupKey[]> = {
-  admin: ["contractsUnsigned", "depositsDue", "invoicesPastDue", "depreciation", "syncErrors", "staleJobs", "reviewQueue"],
+  admin: ["materialListsOverdue", "contractsUnsigned", "depositsDue", "invoicesPastDue", "depreciation", "syncErrors", "staleJobs", "reviewQueue"],
   accounting: ["depositsDue", "invoicesPastDue", "depreciation", "staleJobs"],
-  production_manager: ["waitingOnYou", "staleJobs"],
+  production_manager: ["waitingOnYou", "materialListsOverdue", "staleJobs"],
   csr: [], estimator: [], crew_leader: [],
 };
 
@@ -125,6 +126,12 @@ export function selectNeedsAttention(ctx: AttentionContext, data: AttentionData,
 
     waitingOnYou: () => pack("waitingOnYou", (data.pmWaiting ?? [])
       .map((r) => ({ sortAt: r.since.getTime(), item: jobItem(r, en.home.notes.waitingSince(ageDays(r.since, now)), "wait") }))),
+
+    // Already narrowed to 4+ days and (for a PM) their trades by homeReminders() in production/material-reminders.ts.
+    materialListsOverdue: () => pack("materialListsOverdue", (data.materialListsOverdue ?? []).map((r) => ({
+      sortAt: r.signedAt.getTime(),
+      item: { ...jobItem({ ...r, stage: "", jobType: "retail" }, en.home.notes.materialListOverdue(r.itemsLeft, r.daysOpen), "matlist"), href: r.href, stage: null },
+    }))),
   };
   return GROUPS_BY_ROLE[ctx.role].map((k) => build[k]());
 }

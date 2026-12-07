@@ -1,7 +1,7 @@
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import type { JobStageOrClosed, TradeStatus } from "../production/types.ts";
 import type { Division } from "../rules.ts";
-import type { MaterialLine, NewLine, SourceLine, WorkOrder, WorkOrderJob, WorkOrderStatus, WorkOrderStore, WorkOrderTrade, WorkOrderTx } from "./types.ts";
+import type { MaterialLine, NewLine, OpenMaterialList, SourceLine, WorkOrder, WorkOrderJob, WorkOrderStatus, WorkOrderStore, WorkOrderTrade, WorkOrderTx } from "./types.ts";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const dateStr = (d: Date) => d.toISOString().slice(0, 10);
@@ -87,26 +87,36 @@ export function createPrismaWorkOrderStore(db: PrismaClient): WorkOrderStore {
 
     picksMissing: (jobId, division) => (UUID.test(jobId) ? picksMissing(db, jobId, division) : Promise.resolve(0)),
 
-    async estimatorContact(jobId) {
-      if (!UUID.test(jobId)) return null;
-      const j = await db.job.findUnique({ where: { id: jobId }, select: { estimatorId: true } });
-      if (!j?.estimatorId) return null;
-      const u = await db.user.findUnique({ where: { id: j.estimatorId }, select: { email: true, fullName: true, active: true } });
-      return u && u.active ? { email: u.email, name: u.fullName } : null;
-    },
-
-    async jobsNeedingMaterialList() {
-      const rows = await db.$queryRaw<{ job_id: string; missing: number }[]>`
-        SELECT j.id AS job_id, count(*)::int AS missing
+    async openMaterialLists(): Promise<OpenMaterialList[]> {
+      // Same rule as the gate (production/material-gate.ts): chosen family lines with no pick, overridden trades left out.
+      const rows = await db.$queryRaw<{
+        job_id: string; job_number: number; estimator_id: string | null; first_name: string; last_name: string;
+        street: string; city: string; signed_at: Date; division: string; missing: number;
+      }[]>`
+        SELECT j.id AS job_id, j.job_number, j.estimator_id, c.first_name, c.last_name, p.street, p.city,
+               (SELECT min(d.signed_at) FROM documents d WHERE d.job_id = j.id AND d.kind = 'contract' AND d.status = 'signed') AS signed_at,
+               s.division::text AS division, count(*)::int AS missing
         FROM jobs j
+        JOIN properties p ON p.id = j.property_id
+        JOIN customers c ON c.id = p.customer_id
         JOIN scopes s ON s.job_id = j.id AND s.selected
         JOIN scope_items i ON i.scope_id = s.id AND i.kind = 'material' AND i.family_id IS NOT NULL AND i.picked_product_id IS NULL
         WHERE j.materials_ordered_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM material_list_overrides o WHERE o.job_id = j.id AND o.division = s.division)
           AND j.stage NOT IN ('lost', 'cancelled_after_approval')
           AND EXISTS (SELECT 1 FROM documents d WHERE d.job_id = j.id AND d.kind = 'contract' AND d.status = 'signed')
-        GROUP BY j.id`;
-      return rows.map((r) => ({ jobId: r.job_id, missing: r.missing }));
+          AND NOT EXISTS (SELECT 1 FROM material_list_overrides o WHERE o.job_id = j.id AND o.division = s.division)
+        GROUP BY j.id, c.id, p.id, s.division
+        ORDER BY j.job_number, s.division`;
+      const byJob = new Map<string, OpenMaterialList>();
+      for (const r of rows) {
+        const cur = byJob.get(r.job_id) ?? {
+          jobId: r.job_id, jobNumber: r.job_number, customerName: `${r.first_name} ${r.last_name}`.trim(), address: `${r.street}, ${r.city}`,
+          estimatorId: r.estimator_id, signedAt: r.signed_at ?? new Date(), trades: [],
+        };
+        cur.trades.push({ division: r.division as Division, missing: r.missing });
+        byJob.set(r.job_id, cur);
+      }
+      return [...byJob.values()];
     },
 
     async transaction(jobId, fn) {

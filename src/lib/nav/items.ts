@@ -7,7 +7,11 @@ import { canSeeQueues } from "../queues/selection.ts";
 import { reportsFor } from "../reports/access.ts";
 import { en } from "../../i18n/en.ts";
 
-export type NavItem = { key: string; href: string; label: string };
+export type NavItem = {
+  key: string; href: string; label: string;
+  /** A count shown on the item (e.g. open material lists on the estimator's Home), with its spoken label. */
+  badge?: { count: number; label: string };
+};
 export type NavModel = {
   /** The bottom tab bar on phones and tablets. At most 5 entries, counting the "More" slot when `more` is not empty. */
   tabs: NavItem[];
@@ -58,6 +62,16 @@ export function navFor(role: Role): NavModel {
     tabs: mine.filter((i) => tabKeys.includes(i.key)),
     more: mine.filter((i) => !tabKeys.includes(i.key)),
   };
+}
+
+/**
+ * Put the estimator's open material list count on their Home item (sidebar and tab bar). Nothing for other roles or at
+ * zero. A reminder inside the CRM, never an email.
+ */
+export function withMaterialListBadge(nav: NavModel, role: Role, count: number): NavModel {
+  if (role !== "estimator" || count <= 0) return nav;
+  const add = (i: NavItem): NavItem => (i.key === "home" ? { ...i, badge: { count, label: en.home.materialLists.badgeLabel(count) } } : i);
+  return { tabs: nav.tabs.map(add), more: nav.more.map(add) };
 }
 
 /** The item whose page the path belongs to: the longest matching href ("/" only matches itself). */

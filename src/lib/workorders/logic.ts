@@ -64,42 +64,17 @@ export async function createWorkOrdersFor(store: WorkOrderStore, actor: Actor, j
   return createWorkOrders(store, jobId, actor.id);
 }
 
-/** The email to the estimator when a contract is signed: time to pick the material list. Kept here so it is tested. */
-export function materialListEmail(a: { estimatorName: string; jobNumber: number; address: string; missing: number }): { subject: string; text: string } {
-  const lines = a.missing === 1 ? "1 line still needs a color SKU picked." : `${a.missing} lines still need a color SKU picked.`;
-  return {
-    subject: `Job ${a.jobNumber} is signed: pick the material list`,
-    text: `Hello ${a.estimatorName},\n\nThe contract for job ${a.jobNumber} (${a.address}) was just signed.${a.missing > 0 ? ` ${lines}` : ""}`
-      + " Please open the job's production page, pick the exact color SKU for each \"any color\" line on the material list, review the work order and issue it."
-      + " Nothing can be ordered until the material list is complete.",
-  };
-}
-
-export type SigningMailer = (a: { to: string; estimatorName: string; jobNumber: number; address: string; missing: number }) => Promise<void>;
-
 /**
- * Called after a contract is signed. Makes the draft work orders and tells the job's estimator it is time to pick the material list.
- * NEVER THROWS: the signature stands whatever happens here, and a failure just leaves "Create work order" and the jobs list's
- * "Material list needed" to cover it.
+ * Called after a contract is signed: makes the draft work orders. Nothing is emailed or texted (decided by AL): the
+ * estimator is reminded inside the CRM until the material list is complete (see production/material-reminders.ts).
+ * NEVER THROWS: the signature stands whatever happens here, and a failure just leaves "Create work orders" to cover it.
  */
-export async function onContractSigned(store: WorkOrderStore, mail: SigningMailer, jobId: string): Promise<{ created: Division[]; emailed: boolean }> {
-  let created: Division[] = [];
-  let emailed = false;
+export async function onContractSigned(store: WorkOrderStore, jobId: string): Promise<{ created: Division[] }> {
   try {
-    created = (await createWorkOrders(store, jobId, null)).created;
+    return { created: (await createWorkOrders(store, jobId, null)).created };
   } catch {
-    /* recorded nowhere else on purpose: the estimator's button and the material-list queue still work */
+    return { created: [] };   // recorded nowhere else on purpose: the estimator's button and the reminders still work
   }
-  try {
-    const [who, job, needing] = await Promise.all([store.estimatorContact(jobId), store.getJob(jobId), store.jobsNeedingMaterialList()]);
-    if (who && job) {
-      await mail({ to: who.email, estimatorName: who.name, jobNumber: job.jobNumber, address: job.address, missing: needing.find((n) => n.jobId === jobId)?.missing ?? 0 });
-      emailed = true;
-    }
-  } catch {
-    emailed = false;
-  }
-  return { created, emailed };
 }
 
 // ---------- The view ----------

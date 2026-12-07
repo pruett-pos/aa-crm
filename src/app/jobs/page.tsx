@@ -6,6 +6,7 @@ import { canReadScopes } from "@/lib/scopes/service.ts";
 import { canViewPayments } from "@/lib/payments/logic.ts";
 import { hasRole } from "@/lib/auth/roles.ts";
 import { getWorkOrderStore } from "@/lib/workorders/index.ts";
+import { jobReminders } from "@/lib/production/material-reminders.ts";
 import { en } from "@/i18n/en.ts";
 import { StageBadge } from "@/app/stage-badge.tsx";
 
@@ -17,8 +18,8 @@ export default async function JobsPage() {
 
   const store = getScopeStore();
   const all = await store.listJobs();
-  // Signed jobs still waiting on colors, for the people who enter them (admin and the job's own estimator).
-  const needingColors = new Map((await getWorkOrderStore().jobsNeedingMaterialList()).map((n) => [n.jobId, n.missing]));
+  // Signed jobs whose material list is still open, for the people who pick it (admin and the job's own estimator).
+  const openLists = new Map(jobReminders(await getWorkOrderStore().openMaterialLists().catch(() => []), user, new Date()).map((r) => [r.jobId, r]));
   const visible = [];
   for (const j of all) {
     const scopes = canReadScopes(user, j, await store.divisionManagerIds(j.divisions));
@@ -41,8 +42,8 @@ export default async function JobsPage() {
                 <span className="muted">
                   {en.jobs.types[j.jobType]} · {j.divisions.map((d) => en.leads.divisionNames[d]).join(", ")}
                 </span>
-                {needingColors.has(j.id) && (user.role === "admin" || (user.role === "estimator" && j.estimatorId === user.id)) && (
-                  <span className="warn">{en.jobs.colorsNeeded(needingColors.get(j.id) ?? 0)}</span>
+                {openLists.has(j.id) && (
+                  <span className={`reminder${openLists.get(j.id)!.level === "normal" ? "" : " amber"}`}>{en.jobs.colorsNeeded(openLists.get(j.id)!.itemsLeft)}</span>
                 )}
               </Link>
             </li>

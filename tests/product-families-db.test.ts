@@ -96,7 +96,9 @@ test("migration 032 and the Prisma stores: families, family lines, picks, the ga
       const wo = createPrismaWorkOrderStore(getDb());
       const production = createPrismaProductionStore(getDb());
       assert.equal(await wo.picksMissing(job, "roofing"), 1);
-      assert.deepEqual(await wo.jobsNeedingMaterialList(), [{ jobId: job, missing: 1 }]);
+      const open1 = await wo.openMaterialLists();
+      assert.deepEqual(open1.map((o) => [o.jobId, o.customerName, o.address, o.estimatorId, o.trades]), [[job, "Test Customer", "123 Test St, Town", est, [{ division: "roofing", missing: 1 }]]]);
+      assert.ok(open1[0].signedAt instanceof Date && Date.now() - open1[0].signedAt.getTime() < 60_000);   // counted from the contract's signed_at
       const famItem = read.find((i) => i.familyId)!;
       const prices = await q(`SELECT unit_cost_cents, unit_price_cents FROM scope_items WHERE scope_id = $1 ORDER BY sort_order`, [scopeId]);
       await production.transaction(job, async (tx) => {
@@ -105,7 +107,7 @@ test("migration 032 and the Prisma stores: families, family lines, picks, the ga
       });
       assert.deepEqual(await q(`SELECT unit_cost_cents, unit_price_cents FROM scope_items WHERE scope_id = $1 ORDER BY sort_order`, [scopeId]), prices);
       assert.equal(await wo.picksMissing(job, "roofing"), 0);
-      assert.deepEqual(await wo.jobsNeedingMaterialList(), []);
+      assert.deepEqual(await wo.openMaterialLists(), []);                       // picked: no reminder any more
       assert.deepEqual((await wo.materials(job, "roofing")).map((m) => [m.description, m.sku, m.needsPick]), [["MALARKEY HIGHLANDER STORM GRAY", "HL-SG", false], ["COIL NAILS", "NAILS", false]]);
       // A picked product can't be deleted out from under the job.
       await assert.rejects(() => catalog.remove(sg), /uses/);
@@ -115,7 +117,7 @@ test("migration 032 and the Prisma stores: families, family lines, picks, the ga
       assert.equal(await wo.picksMissing(job, "roofing"), 1);
       await production.transaction(job, (tx) => tx.addOverride("roofing", "Customer picks on delivery day", adm));
       assert.equal(await wo.picksMissing(job, "roofing"), 0);
-      assert.deepEqual(await wo.jobsNeedingMaterialList(), []);
+      assert.deepEqual(await wo.openMaterialLists(), []);                       // overridden trade: no reminder
       assert.deepEqual((await production.listOverrides(job)).map((o) => [o.division, o.reason, o.actorName]), [["roofing", "Customer picks on delivery day", "Boss"]]);
       await assert.rejects(() => q(`INSERT INTO material_list_overrides (job_id, division, reason) VALUES ($1, 'siding', 'no')`, [job]), /check/i);
 

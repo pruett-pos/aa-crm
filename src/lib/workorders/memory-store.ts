@@ -1,6 +1,6 @@
 import type { Division } from "../rules.ts";
 import type {
-  MaterialLine, NewLine, SourceLine, WorkOrder, WorkOrderJob, WorkOrderStatus, WorkOrderStore, WorkOrderTrade, WorkOrderTx,
+  MaterialLine, NewLine, OpenMaterialList, SourceLine, WorkOrder, WorkOrderJob, WorkOrderStatus, WorkOrderStore, WorkOrderTrade, WorkOrderTx,
 } from "./types.ts";
 
 /** In-memory store for tests. Not used by the app. */
@@ -14,8 +14,7 @@ export class MemoryWorkOrderStore implements WorkOrderStore {
   materialLines = new Map<string, (MaterialLine & { itemId: string; familyId?: string | null; pickedSku?: { name: string; sku: string | null } | null })[]>();
   /** `${jobId}:${division}` of trades an admin let through without every color SKU picked. */
   overridden = new Set<string>();
-  estimators = new Map<string, { email: string; name: string }>();
-  needing: { jobId: string; missing: number }[] = [];
+  openLists: OpenMaterialList[] = [];
   private n = 0;
   private locks = new Map<string, Promise<unknown>>();
 
@@ -56,8 +55,7 @@ export class MemoryWorkOrderStore implements WorkOrderStore {
     if (this.overridden.has(`${jobId}:${division}`)) return 0;
     return (this.materialLines.get(`${jobId}:${division}`) ?? []).filter((m) => m.familyId && !m.pickedSku).length;
   }
-  async estimatorContact(jobId: string) { const j = this.find(jobId); return j?.estimatorId ? this.estimators.get(j.estimatorId) ?? null : null; }
-  async jobsNeedingMaterialList() { return this.needing.map((x) => ({ ...x })); }
+  async openMaterialLists() { return this.openLists.map((x) => ({ ...x, trades: x.trades.map((t) => ({ ...t })) })); }
 
   async transaction<T>(jobId: string, fn: (tx: WorkOrderTx) => Promise<T>): Promise<T> {
     const prev = this.locks.get(jobId) ?? Promise.resolve();

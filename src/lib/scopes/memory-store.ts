@@ -1,12 +1,13 @@
 import type { Division } from "../rules.ts";
 import type {
-  ComputedScope, JobAccess, Product, ScopeStore, StoredScope,
+  ComputedScope, FamilyEntry, JobAccess, Product, ScopeStore, StoredScope,
 } from "./types.ts";
 
 /** In-memory store for tests. Not used by the app. */
 export class MemoryScopeStore implements ScopeStore {
   jobs: JobAccess[] = [];
   products: Product[] = [];
+  families: FamilyEntry[] = [];
   managers: { division: Division; userId: string }[] = [];
   ownTruck = new Map<string, boolean>();
   scopes: (StoredScope & { jobId: string })[] = [];
@@ -26,6 +27,9 @@ export class MemoryScopeStore implements ScopeStore {
   }
   async getEstimatorOwnTruck(userId: string) {
     return this.ownTruck.get(userId) ?? false;
+  }
+  async listFamilies() {
+    return this.families;
   }
   async listProducts() {
     return this.products;

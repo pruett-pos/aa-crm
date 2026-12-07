@@ -46,8 +46,11 @@ export type WorkOrderTrade = {
 
 /** A labor or other line of the chosen package, as it will be copied onto the work order. */
 export type SourceLine = { itemId: string; description: string; quantity: number; unit: string };
-/** A material of the chosen package with its color, for the crew's copy (no price). */
-export type MaterialLine = { description: string; unit: string; quantity: number; color: string | null };
+/**
+ * A material of the chosen package, for the crew's copy (no price). For an "any color" (family) line it is the color SKU
+ * picked after signing (name and number); until then the family name, with `needsPick`.
+ */
+export type MaterialLine = { description: string; sku?: string | null; unit: string; quantity: number; color: string | null; needsPick?: boolean };
 
 export type NewLine = { sourceItemId: string | null; description: string; quantity: number; unit: string; note: string | null };
 
@@ -57,8 +60,8 @@ export interface WorkOrderTx {
   listOrders(): Promise<WorkOrder[]>;
   /** Labor and other lines of the chosen package for a trade. Empty when no package is chosen. */
   sourceLines(division: Division): Promise<SourceLine[]>;
-  /** How many material lines of the chosen package still have no color. */
-  colorsMissing(division: Division): Promise<number>;
+  /** How many "any color" lines of the chosen package still have no color SKU picked (0 when an admin overrode the trade). */
+  picksMissing(division: Division): Promise<number>;
   insertOrder(division: Division, lines: NewLine[], actorId: string | null): Promise<void>;
   setNotes(orderId: string, notes: string | null): Promise<void>;
   addLine(orderId: string, line: NewLine): Promise<void>;
@@ -74,11 +77,11 @@ export interface WorkOrderStore {
   pmDivisions(userId: string): Promise<Division[]>;
   listOrders(jobId: string): Promise<WorkOrder[]>;
   materials(jobId: string, division: Division): Promise<MaterialLine[]>;
-  /** How many material lines of the chosen package for this trade still have no color. */
-  colorsMissing(jobId: string, division: Division): Promise<number>;
-  /** The job's estimator, for the "colors needed" email. */
+  /** How many "any color" lines of this trade's chosen package still have no color SKU picked (0 when overridden). */
+  picksMissing(jobId: string, division: Division): Promise<number>;
+  /** The job's estimator, for the "material list needed" email. */
   estimatorContact(jobId: string): Promise<{ email: string; name: string } | null>;
-  /** Signed jobs whose chosen packages still have material lines without a color (not yet ordered, not closed). */
-  jobsNeedingColors(): Promise<{ jobId: string; missing: number }[]>;
+  /** Signed jobs whose chosen packages still have "any color" lines with no color SKU picked (not yet ordered, not closed). */
+  jobsNeedingMaterialList(): Promise<{ jobId: string; missing: number }[]>;
   transaction<T>(jobId: string, fn: (tx: WorkOrderTx) => Promise<T>): Promise<T>;
 }

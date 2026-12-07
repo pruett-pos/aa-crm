@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   grossMarginBps, commissionRateBps, commissionEarnedCents,
   contingencyFeeCents, cancellationFeeCents, depositRequiredCents,
-  pruettPriceCents, materialUnitCostCents, routeCall, stagesFor, nextStage,
+  pruettPriceCents, materialUnitCostCents, familyUnitCostCents, routeCall, stagesFor, nextStage,
   priceForTargetMarginCents, scopeTotals, scopeCommissionRateBps,
   depositDueCents, balanceDueCents, wouldOverpay, parseDollarsToCents, netPayout, allocateDraws,
   INVOICE_TERMS_DAYS, addDays, invoiceGate, stageAfterPayment,
@@ -213,4 +213,16 @@ test("material cost: Pruett's own price when synced, otherwise retail less the B
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: null }), 8_800);
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: 8_799 }), 8_799);
   assert.equal(materialUnitCostCents({ retailCents: 10_000, costCents: 0 }), 0);
+});
+
+test("family price: the highest current cost among active members, so no color is under-priced", () => {
+  // Three colors of one shingle: Pruett costs differ by color.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500 }, { retailCents: 12_000, costCents: 11_200 }, { retailCents: 12_000, costCents: 10_900 }]), 11_200);
+  // An inactive member is ignored, even when it is the most expensive.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500 }, { retailCents: 20_000, costCents: 19_000, active: false }]), 10_500);
+  // A hand-entered member (no Pruett cost) is priced from retail less the Builder discount, and can be the highest.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500 }, { retailCents: 15_000, costCents: null }]), 13_200);
+  // No active member: the family can't be priced.
+  assert.equal(familyUnitCostCents([{ retailCents: 12_000, costCents: 10_500, active: false }]), null);
+  assert.equal(familyUnitCostCents([]), null);
 });

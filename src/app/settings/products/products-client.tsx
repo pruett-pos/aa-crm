@@ -7,6 +7,7 @@ import { matchesProduct, parseQuery, rankProducts } from "@/lib/catalog/search.t
 type P = {
   id: string; sku: string; name: string; unit: string; retailCents: number; specialOrder: boolean; builderCents: number; source?: string; active?: boolean;
   vendorSku?: string | null; category?: string | null; vendor?: string | null; description2?: string | null;
+  familyName?: string | null;
 };
 const MAX_ROWS = 200;
 type Form = { sku: string; name: string; unit: string; price: string; specialOrder: boolean };
@@ -100,6 +101,7 @@ export function ProductsClient({ initial }: { initial: P[] }) {
                         <td>
                           {p.name}
                           {p.source === "pruett" && <span className="muted small-text"> · {en.catalog.fromPruett}</span>}
+                          {p.familyName && <span className="muted small-text"> · {en.catalog.family}: {p.familyName}</span>}
                           {p.active === false && <span className="muted small-text"> · {en.catalog.inactive}</span>}
                         </td>
                         <td className="muted small-text">{p.sku}{p.vendorSku ? <><br />{en.productSearch.vendorSku} {p.vendorSku}</> : null}</td>

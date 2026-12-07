@@ -6,11 +6,11 @@ import type { MaterialLine, NewLine, WorkOrder, WorkOrderJob, WorkOrderStore, Wo
 
 export type WorkOrderErrorCode =
   | "not_found" | "forbidden" | "no_signed_contract" | "closed" | "no_work_order" | "division_not_on_job" | "not_draft" | "not_issued"
-  | "colors_missing" | "text_invalid" | "quantity_invalid" | "unit_invalid" | "too_many_lines" | "not_a_hand_line" | "line_not_found" | "trade_started";
+  | "material_list_incomplete" | "text_invalid" | "quantity_invalid" | "unit_invalid" | "too_many_lines" | "not_a_hand_line" | "line_not_found" | "trade_started";
 
 export class WorkOrderError extends Error {
   code: WorkOrderErrorCode;
-  /** For colors_missing: how many lines still need a color. */
+  /** For material_list_incomplete: how many "any color" lines still need a color SKU. */
   count: number | null;
   constructor(code: WorkOrderErrorCode, message?: string, count: number | null = null) {
     super(message ?? code);
@@ -64,12 +64,23 @@ export async function createWorkOrdersFor(store: WorkOrderStore, actor: Actor, j
   return createWorkOrders(store, jobId, actor.id);
 }
 
+/** The email to the estimator when a contract is signed: time to pick the material list. Kept here so it is tested. */
+export function materialListEmail(a: { estimatorName: string; jobNumber: number; address: string; missing: number }): { subject: string; text: string } {
+  const lines = a.missing === 1 ? "1 line still needs a color SKU picked." : `${a.missing} lines still need a color SKU picked.`;
+  return {
+    subject: `Job ${a.jobNumber} is signed: pick the material list`,
+    text: `Hello ${a.estimatorName},\n\nThe contract for job ${a.jobNumber} (${a.address}) was just signed.${a.missing > 0 ? ` ${lines}` : ""}`
+      + " Please open the job's production page, pick the exact color SKU for each \"any color\" line on the material list, review the work order and issue it."
+      + " Nothing can be ordered until the material list is complete.",
+  };
+}
+
 export type SigningMailer = (a: { to: string; estimatorName: string; jobNumber: number; address: string; missing: number }) => Promise<void>;
 
 /**
- * Called after a contract is signed. Makes the draft work orders and tells the job's estimator it is time to enter colors.
+ * Called after a contract is signed. Makes the draft work orders and tells the job's estimator it is time to pick the material list.
  * NEVER THROWS: the signature stands whatever happens here, and a failure just leaves "Create work order" and the jobs list's
- * "Colors needed" to cover it.
+ * "Material list needed" to cover it.
  */
 export async function onContractSigned(store: WorkOrderStore, mail: SigningMailer, jobId: string): Promise<{ created: Division[]; emailed: boolean }> {
   let created: Division[] = [];
@@ -77,10 +88,10 @@ export async function onContractSigned(store: WorkOrderStore, mail: SigningMaile
   try {
     created = (await createWorkOrders(store, jobId, null)).created;
   } catch {
-    /* recorded nowhere else on purpose: the estimator's button and the colors queue still work */
+    /* recorded nowhere else on purpose: the estimator's button and the material-list queue still work */
   }
   try {
-    const [who, job, needing] = await Promise.all([store.estimatorContact(jobId), store.getJob(jobId), store.jobsNeedingColors()]);
+    const [who, job, needing] = await Promise.all([store.estimatorContact(jobId), store.getJob(jobId), store.jobsNeedingMaterialList()]);
     if (who && job) {
       await mail({ to: who.email, estimatorName: who.name, jobNumber: job.jobNumber, address: job.address, missing: needing.find((n) => n.jobId === jobId)?.missing ?? 0 });
       emailed = true;
@@ -103,8 +114,8 @@ export type WorkOrderView = {
   lines: LineView[];
   canEdit: boolean;
   canIssue: boolean;
-  /** Why it can't be issued yet: how many material lines still need a color. */
-  colorsMissing: number;
+  /** Why it can't be issued yet: how many "any color" lines still need a color SKU picked. */
+  picksMissing: number;
   canReopen: boolean;
   tradeStarted: boolean;
 };
@@ -113,7 +124,7 @@ export type WorkOrdersOverview = { job: { id: string; jobNumber: number; address
 const toView = (o: WorkOrder, t: WorkOrderTrade, edit: boolean, missing: number, reopen: boolean): WorkOrderView => ({
   division: o.division, status: o.status, notes: o.notes, issuedAt: o.issuedAt ? o.issuedAt.toISOString() : null, installDate: t.installDate, crewLeaderName: t.crewLeaderName,
   lines: o.lines.map((l) => ({ id: l.id, description: l.description, quantity: l.quantity, unit: l.unit, note: l.note, handAdded: l.sourceItemId === null })),
-  canEdit: edit && o.status === "draft", canIssue: edit && o.status === "draft" && missing === 0 && o.lines.length > 0, colorsMissing: edit ? missing : 0,
+  canEdit: edit && o.status === "draft", canIssue: edit && o.status === "draft" && missing === 0 && o.lines.length > 0, picksMissing: edit ? missing : 0,
   canReopen: reopen && o.status === "issued", tradeStarted: t.status === "in_production" || t.status === "complete",
 });
 
@@ -129,7 +140,7 @@ export async function workOrdersView(store: WorkOrderStore, actor: Actor, jobId:
 
   const out: WorkOrderView[] = [];
   for (const o of visible) {
-    const missing = manage && o.status === "draft" ? await store.colorsMissing(jobId, o.division) : 0;
+    const missing = manage && o.status === "draft" ? await store.picksMissing(jobId, o.division) : 0;
     out.push(toView(o, tradeOf(o.division), manage, missing, canReopen(actor, tradeOf(o.division))));
   }
   const have = new Set(orders.map((o) => o.division));
@@ -191,8 +202,8 @@ export const removeTask = (store: WorkOrderStore, actor: Actor, jobId: string, d
 /** Freeze the task list and release it to the PM and, once the trade is confirmed, the crew. Needs every color entered. */
 export function issueWorkOrder(store: WorkOrderStore, actor: Actor, jobId: string, division: string, now: () => Date = () => new Date()) {
   return editDraft(store, actor, jobId, division, async (tx, o) => {
-    const missing = await tx.colorsMissing(o.division);
-    if (missing > 0) throw new WorkOrderError("colors_missing", `${missing} material lines still need a color`, missing);
+    const missing = await tx.picksMissing(o.division);
+    if (missing > 0) throw new WorkOrderError("material_list_incomplete", `${missing} material ${missing === 1 ? "line still needs" : "lines still need"} a color SKU picked`, missing);
     if (o.lines.length === 0) throw new WorkOrderError("no_work_order", "There are no tasks on this work order");
     await tx.setStatus(o.id, "issued", actor.id, now());
   });

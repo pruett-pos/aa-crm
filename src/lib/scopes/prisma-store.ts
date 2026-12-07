@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "../../generated/prisma/client.ts";
 import { autoSpecProblem, cleanAutoSpec } from "../estimating/templates.ts";
+import { familyEntries } from "../catalog/families.ts";
 import type { Division, Stage } from "../rules.ts";
 import type {
   ComputedScope, JobAccess, JobSummary, LineKind, Product, ScopeStore, StoredScope, Tier,
@@ -8,7 +9,7 @@ import type {
 type DbItem = {
   id: string; kind: string; sortOrder: number; productId: string | null; description: string;
   quantity: { toString(): string }; unitCostCents: bigint; unitPriceCents: bigint; color: string | null;
-  unit: string | null; autoSpec?: unknown; qtyManual?: boolean;
+  unit: string | null; autoSpec?: unknown; qtyManual?: boolean; familyId?: string | null; pickedProductId?: string | null;
 };
 type DbScope = {
   id: string; division: string; selected: boolean; tier: string; title: string; saleCents: bigint; costCents: bigint;
@@ -24,6 +25,7 @@ export function toStored(s: DbScope): StoredScope {
     marginBps: saleCents > 0 ? Math.round(((saleCents - costCents) * 10000) / saleCents) : 0,
     items: [...s.items].sort((a, b) => a.sortOrder - b.sortOrder).map((i) => ({
       id: i.id, kind: i.kind as LineKind, sortOrder: i.sortOrder, productId: i.productId,
+      familyId: i.familyId ?? null, pickedProductId: i.pickedProductId ?? null,
       description: i.description, quantity: Number(i.quantity.toString()),
       unitCostCents: Number(i.unitCostCents), unitPriceCents: Number(i.unitPriceCents), color: i.color, unit: i.unit,
       auto: autoSpecProblem(i.autoSpec) ? null : cleanAutoSpec(i.autoSpec), manual: i.qtyManual === true && !autoSpecProblem(i.autoSpec),
@@ -71,7 +73,18 @@ export function createPrismaScopeStore(db: PrismaClient): ScopeStore {
         id: p.id, sku: p.pruettSku, name: p.name, unit: p.unit,
         retailCents: Number(p.retailCents), specialOrder: p.specialOrder,
         costCents: p.costCents === null ? null : Number(p.costCents), active: p.active, source: p.source === "pruett" ? "pruett" : "manual",
+        familyId: p.familyId,
       }));
+    },
+    async listFamilies() {
+      const [families, products] = await Promise.all([
+        db.productFamily.findMany({ orderBy: { name: "asc" } }),
+        db.product.findMany({ where: { familyId: { not: null } } }),
+      ]);
+      return familyEntries(families, products.map((p) => ({
+        id: p.id, sku: p.pruettSku, name: p.name, unit: p.unit, retailCents: Number(p.retailCents), specialOrder: p.specialOrder,
+        costCents: p.costCents === null ? null : Number(p.costCents), active: p.active, familyId: p.familyId,
+      })));
     },
     async listScopes(jobId) {
       const rows = await db.scope.findMany({ where: { jobId }, include: { items: true } });
@@ -95,7 +108,7 @@ export function createPrismaScopeStore(db: PrismaClient): ScopeStore {
         await tx.scopeItem.deleteMany({ where: { scopeId: row.id } });
         await tx.scopeItem.createMany({
           data: scope.items.map((i) => ({
-            scopeId: row.id, kind: i.kind, sortOrder: i.sortOrder, productId: i.productId,
+            scopeId: row.id, kind: i.kind, sortOrder: i.sortOrder, productId: i.productId, familyId: i.familyId ?? null,
             description: i.description, quantity: i.quantity,
             unitCostCents: BigInt(i.unitCostCents), unitPriceCents: BigInt(i.unitPriceCents), color: i.color, unit: i.unit ?? null,
             autoSpec: i.auto ? (i.auto as object) : Prisma.DbNull, qtyManual: i.auto ? i.manual === true : false,

@@ -11,7 +11,9 @@ export class MemoryWorkOrderStore implements WorkOrderStore {
   orders: (WorkOrder & { issuedBy: string | null; createdBy: string | null })[] = [];
   /** Per job and trade: the chosen package's labor lines and materials. */
   source = new Map<string, SourceLine[]>();
-  materialLines = new Map<string, (MaterialLine & { itemId: string })[]>();
+  materialLines = new Map<string, (MaterialLine & { itemId: string; familyId?: string | null; pickedSku?: { name: string; sku: string | null } | null })[]>();
+  /** `${jobId}:${division}` of trades an admin let through without every color SKU picked. */
+  overridden = new Set<string>();
   estimators = new Map<string, { email: string; name: string }>();
   needing: { jobId: string; missing: number }[] = [];
   private n = 0;
@@ -24,11 +26,16 @@ export class MemoryWorkOrderStore implements WorkOrderStore {
     return job;
   }
   setSource(jobId: string, division: Division, lines: SourceLine[]) { this.source.set(`${jobId}:${division}`, lines); }
-  setMaterials(jobId: string, division: Division, lines: (MaterialLine & { itemId: string })[]) { this.materialLines.set(`${jobId}:${division}`, lines); }
+  setMaterials(jobId: string, division: Division, lines: (MaterialLine & { itemId: string; familyId?: string | null })[]) { this.materialLines.set(`${jobId}:${division}`, lines); }
   /** Enter a color for a material line, as the estimator would. */
   setColor(jobId: string, division: Division, itemId: string, color: string | null) {
     const l = this.materialLines.get(`${jobId}:${division}`)?.find((x) => x.itemId === itemId);
     if (l) l.color = color;
+  }
+  /** Pick the color SKU of an "any color" line, as the estimator would on the material list. */
+  pick(jobId: string, division: Division, itemId: string, sku: { name: string; sku: string | null } | null) {
+    const l = this.materialLines.get(`${jobId}:${division}`)?.find((x) => x.itemId === itemId);
+    if (l) l.pickedSku = sku;
   }
 
   private find(jobId: string) { return this.jobs.find((j) => j.id === jobId) ?? null; }
@@ -39,10 +46,18 @@ export class MemoryWorkOrderStore implements WorkOrderStore {
   async listTrades(jobId: string) { return (this.trades.get(jobId) ?? []).map((t) => ({ ...t })); }
   async pmDivisions(userId: string) { return [...(this.pm.get(userId) ?? [])]; }
   async listOrders(jobId: string) { return this.mine(jobId).map(this.strip); }
-  async materials(jobId: string, division: Division) { return (this.materialLines.get(`${jobId}:${division}`) ?? []).map(({ itemId: _i, ...m }) => { void _i; return { ...m }; }); }
-  async colorsMissing(jobId: string, division: Division) { return (this.materialLines.get(`${jobId}:${division}`) ?? []).filter((m) => !m.color?.trim()).length; }
+  async materials(jobId: string, division: Division): Promise<MaterialLine[]> {
+    return (this.materialLines.get(`${jobId}:${division}`) ?? []).map((m) => ({
+      description: m.familyId && m.pickedSku ? m.pickedSku.name : m.description, sku: m.familyId ? m.pickedSku?.sku ?? null : m.sku ?? null,
+      unit: m.unit, quantity: m.quantity, color: m.familyId ? null : m.color, needsPick: !!m.familyId && !m.pickedSku,
+    }));
+  }
+  async picksMissing(jobId: string, division: Division) {
+    if (this.overridden.has(`${jobId}:${division}`)) return 0;
+    return (this.materialLines.get(`${jobId}:${division}`) ?? []).filter((m) => m.familyId && !m.pickedSku).length;
+  }
   async estimatorContact(jobId: string) { const j = this.find(jobId); return j?.estimatorId ? this.estimators.get(j.estimatorId) ?? null : null; }
-  async jobsNeedingColors() { return this.needing.map((x) => ({ ...x })); }
+  async jobsNeedingMaterialList() { return this.needing.map((x) => ({ ...x })); }
 
   async transaction<T>(jobId: string, fn: (tx: WorkOrderTx) => Promise<T>): Promise<T> {
     const prev = this.locks.get(jobId) ?? Promise.resolve();
@@ -58,7 +73,7 @@ export class MemoryWorkOrderStore implements WorkOrderStore {
       getJob: () => self.getJob(jobId),
       listOrders: () => self.listOrders(jobId),
       async sourceLines(division) { return (self.source.get(`${jobId}:${division}`) ?? []).map((s) => ({ ...s })); },
-      colorsMissing: (division) => self.colorsMissing(jobId, division),
+      picksMissing: (division) => self.picksMissing(jobId, division),
       async insertOrder(division, lines: NewLine[], actorId) {
         if (self.mine(jobId).some((o) => o.division === division)) throw new Error("unique violation: one work order per trade");
         self.orders.push({

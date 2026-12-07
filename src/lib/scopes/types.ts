@@ -22,6 +22,23 @@ export type Product = {
   category?: string | null;
   vendor?: string | null;
   description2?: string | null;
+  /** The product family (one product in several colors) this SKU is one color of; null/absent = none. */
+  familyId?: string | null;
+};
+
+/**
+ * A product family as scope pricing sees it: one product in several colors. `costCents` = the highest active member's
+ * cost (rules.ts familyUnitCostCents); `usable` = active and at least one active member.
+ */
+export type FamilyEntry = {
+  id: string;
+  name: string;
+  unit: string;
+  costCents: number | null;
+  usable: boolean;
+  specialOrder: boolean;
+  /** The active colors (SKUs) to pick from after signing. */
+  members: { id: string; sku: string; name: string }[];
 };
 
 /** What the estimator sends. Prices are never accepted from the client. */
@@ -34,7 +51,8 @@ export type ScopeInput = {
 };
 export type ScopeItemInput = {
   kind: LineKind;
-  productId?: string;          // required for material lines
+  productId?: string;          // a material line has a product OR a family (one color picked after signing)
+  familyId?: string;
   description?: string;        // required for labor / misc lines
   quantity: number;
   unitCostCents?: number;      // labor / misc only; materials price from the catalog
@@ -52,6 +70,10 @@ export type ComputedItem = {
   kind: LineKind;
   sortOrder: number;
   productId: string | null;
+  /** A product family (one product in several colors): the exact color SKU is picked after signing. */
+  familyId?: string | null;
+  /** After signing: the color SKU picked for a family line (never changes the price). */
+  pickedProductId?: string | null;
   description: string;
   quantity: number;
   unitCostCents: number;
@@ -98,6 +120,8 @@ export interface ScopeStore {
   divisionsManagedBy(userId: string): Promise<Division[]>;
   getEstimatorOwnTruck(userId: string): Promise<boolean>;
   listProducts(): Promise<Product[]>;
+  /** Product families with their price (see familyEntries in catalog/families.ts). */
+  listFamilies(): Promise<FamilyEntry[]>;
   listScopes(jobId: string): Promise<StoredScope[]>;
   /** Replace the scope for (jobId, division, tier), creating it if needed. */
   saveScope(jobId: string, scope: ComputedScope): Promise<StoredScope>;

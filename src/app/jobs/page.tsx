@@ -18,7 +18,7 @@ export default async function JobsPage() {
   const store = getScopeStore();
   const all = await store.listJobs();
   // Signed jobs still waiting on colors, for the people who enter them (admin and the job's own estimator).
-  const needingColors = new Map((await getWorkOrderStore().jobsNeedingColors()).map((n) => [n.jobId, n.missing]));
+  const needingColors = new Map((await getWorkOrderStore().jobsNeedingMaterialList()).map((n) => [n.jobId, n.missing]));
   const visible = [];
   for (const j of all) {
     const scopes = canReadScopes(user, j, await store.divisionManagerIds(j.divisions));

@@ -4,7 +4,10 @@
 // rights helpers the screens already use (canWriteScopes, canRecordPayments, jobRights, tradeRights, punchRights).
 import { depositDueCents, depositRequiredCents, type Division } from "../rules.ts";
 import type { Role } from "../auth/roles.ts";
+import { en } from "../../i18n/en.ts";
 import type { JobStage } from "./stage-display.ts";
+
+const t = en.nextStepLabels;
 
 export type NextStepFacts = {
   id: string;
@@ -69,75 +72,75 @@ export function nextStep({ stage, user, facts, pmDivisions = [] }: NextStepInput
 
   // A job booked as "not sure" needs its type settled before anything else: it decides the whole path (the insurance stages).
   if (facts.jobTypeUnconfirmed && (stage === "appointment_set" || stage === "inspected")) {
-    return { label: "Confirm job type", href: null, advanceTo: null, canAct: staff, ownedBy: "estimator", confirmJobType: true };
+    return { label: t.confirmJobType, href: null, advanceTo: null, canAct: staff, ownedBy: "estimator", confirmJobType: true };
   }
 
   switch (stage as JobStage) {
     case "new_lead":
       // An online lead waits for a CSR to confirm the market and route it. Booking the slot has no screen yet.
       return facts.needsReview
-        ? { label: "Confirm this online lead", href: user.role === "csr" || admin ? "/leads/review" : null, advanceTo: null, canAct: user.role === "csr" || admin, ownedBy: "csr" }
-        : { label: "Book the appointment", href: null, advanceTo: null, canAct: false, ownedBy: "csr" };
+        ? { label: t.confirmOnlineLead, href: user.role === "csr" || admin ? "/leads/review" : null, advanceTo: null, canAct: user.role === "csr" || admin, ownedBy: "csr" }
+        : { label: t.bookAppointment, href: null, advanceTo: null, canAct: false, ownedBy: "csr" };
 
     case "appointment_set":
-      return advance("Start inspection", "inspected", "estimator");
+      return advance(t.startInspection, "inspected", "estimator");
 
     case "inspected":
-      if (facts.jobType === "insurance") return advance("Record signed contingency agreement", "contingency_signed", "estimator");
+      if (facts.jobType === "insurance") return advance(t.recordContingency, "contingency_signed", "estimator");
       if (facts.jobType === "condition_report") return null; // its own invoice-only flow is not built yet
-      return link("Build packages", "/scope", staff, "estimator");
+      return link(t.buildPackages, "/scope", staff, "estimator");
 
     case "contingency_signed":
-      return advance("Record claim approval", "claim_approved", "estimator");
+      return advance(t.recordClaimApproval, "claim_approved", "estimator");
 
     case "claim_approved":
-      return link("Build packages", "/scope", staff, "estimator");
+      return link(t.buildPackages, "/scope", staff, "estimator");
 
     case "scope_presented":
-      return link("Get contract signed", "/scope#contract", staff, "estimator");
+      return link(t.getContractSigned, "/scope#contract", staff, "estimator");
 
     case "contract_signed": {
       // The deposit rule (over $5,000 or any special-order material) is rules.ts, not re-implemented here.
       const required = facts.contractCents === null ? 0 : depositRequiredCents(facts.contractCents, facts.hasSpecialOrder);
       if (depositDueCents(required, facts.depositPaidCents) > 0) {
-        return link("Collect deposit", "/payments", office || ownEstimator, "estimator");
+        return link(t.collectDeposit, "/payments", office || ownEstimator, "estimator");
       }
-      return link("Order materials", "/production", staff, "estimator");
+      return link(t.orderMaterials, "/production", staff, "estimator");
     }
 
     case "deposit_collected":
-      return link("Order materials", "/production", staff, "estimator");
+      return link(t.orderMaterials, "/production", staff, "estimator");
 
     case "materials_ordered": {
       const unscheduled = facts.trades.length === 0 || facts.trades.some((t) => t.status === "not_scheduled");
-      if (unscheduled) return link("Propose install dates", "/production", staff, "estimator");
+      if (unscheduled) return link(t.proposeInstallDates, "/production", staff, "estimator");
       const canConfirm = admin || facts.trades.some((t) => t.status === "proposed" && pmOf(t.division));
-      return link("Confirm crew and install dates", "/production", canConfirm, "production_manager");
+      return link(t.confirmCrewAndDates, "/production", canConfirm, "production_manager");
     }
 
     case "scheduled": {
       const can = admin || facts.trades.some((t) => t.status === "scheduled" && (pmOf(t.division) || crewOn(t)));
-      return link("Start the work", "/production", can, "production_manager");
+      return link(t.startWork, "/production", can, "production_manager");
     }
 
     case "in_production": {
       const can = admin || facts.trades.some((t) => t.status === "in_production" && (pmOf(t.division) || crewOn(t)));
-      return link("Finish the work", "/production", can, "production_manager");
+      return link(t.finishWork, "/production", can, "production_manager");
     }
 
     case "closeout_punchlist": {
       const worker = staff || facts.trades.some((t) => pmOf(t.division) || crewOn(t));
-      if (facts.punchTotal === 0) return link("Start the punchlist", "/closeout", staff || facts.trades.some((t) => pmOf(t.division)), "production_manager");
-      if (facts.punchOpen > 0) return link("Finish the punchlist", "/closeout", worker, "production_manager");
-      if (!facts.hasLiveInvoice) return link("Send the invoice", "/closeout", office, "accounting");
-      return link("Record payment", "/payments", office || ownEstimator, "accounting");
+      if (facts.punchTotal === 0) return link(t.startPunchlist, "/closeout", staff || facts.trades.some((t) => pmOf(t.division)), "production_manager");
+      if (facts.punchOpen > 0) return link(t.finishPunchlist, "/closeout", worker, "production_manager");
+      if (!facts.hasLiveInvoice) return link(t.sendInvoice, "/closeout", office, "accounting");
+      return link(t.recordPayment, "/payments", office || ownEstimator, "accounting");
     }
 
     case "invoiced":
-      return link("Record payment", "/payments", office || ownEstimator, "accounting");
+      return link(t.recordPayment, "/payments", office || ownEstimator, "accounting");
 
     case "depreciation_pending":
-      return link("Record depreciation check", "/payments", office || ownEstimator, "accounting");
+      return link(t.recordDepreciation, "/payments", office || ownEstimator, "accounting");
 
     case "paid_in_full":
     case "lost":

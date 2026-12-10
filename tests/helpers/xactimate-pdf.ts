@@ -13,6 +13,12 @@ export type FakeEstimate = {
   /** Replace one printed line's text with this (to test unreadable rows). */
   garbleLine?: { lineNo: number; text: string };
   linesPerPage?: number;
+  /**
+   * "wrapBelow" lays lines out like A&A's own Xactimate export: the numbers are on the first row of the description,
+   * its wrapped words on the row below at the same left edge and in the same font, and notes in an italic font at that
+   * same left edge. Default: the wrapped words come before the numbers and notes are indented.
+   */
+  layout?: "wrapAbove" | "wrapBelow";
 };
 
 export const money = (c: number) => {
@@ -24,6 +30,8 @@ export const lineRcv = (l: FakeLine) => Math.round(l.quantity * l.unitPriceCents
 export async function fakeXactimatePdf(e: FakeEstimate): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  const italic = await doc.embedFont(StandardFonts.HelveticaOblique);
+  const below = e.layout === "wrapBelow";
   let page: PDFPage; let y = 0; let pageNo = 0;
   const t = (p: PDFPage, s: string, x: number, yy: number, f: PDFFont = font) => p.drawText(s, { x, y: yy, size: 7, font: f });
   const right = (p: PDFPage, s: string, xr: number, yy: number) => t(p, s, xr - font.widthOfTextAtSize(s, 7), yy);
@@ -54,7 +62,7 @@ export async function fakeXactimatePdf(e: FakeEstimate): Promise<Uint8Array> {
       const rcv = lineRcv(l);
       if (e.garbleLine?.lineNo === n) { t(page!, e.garbleLine.text, 40, y); y -= 10; continue; }
       t(page!, `${n}. ${l.description}`, 40, y);
-      if (l.descriptionWrap) { y -= 10; t(page!, l.descriptionWrap, 50, y); }
+      if (l.descriptionWrap && !below) { y -= 10; t(page!, l.descriptionWrap, 50, y); }
       right(page!, `${money(Math.round(l.quantity * 100))} ${l.unit}`, 315, y);
       right(page!, money(l.unitPriceCents), 365, y);
       right(page!, money(l.taxCents), 400, y);
@@ -63,7 +71,9 @@ export async function fakeXactimatePdf(e: FakeEstimate): Promise<Uint8Array> {
       right(page!, `(${money(l.depreciationCents)})`, 550, y);
       right(page!, money(rcv - l.depreciationCents), 595, y);
       y -= 10;
-      if (l.note) { t(page!, l.note, 50, y); y -= 10; }
+      if (l.descriptionWrap && below) { t(page!, l.descriptionWrap, 40, y); y -= 10; }
+      if (l.note && below) { t(page!, l.note, 40, y, italic); y -= 10; }
+      else if (l.note) { t(page!, l.note, 50, y); y -= 10; }
     }
     const sum = (f: (l: FakeLine) => number) => s.lines.reduce((a, l) => a + f(l), 0);
     t(page!, `Totals: ${s.name}`, 40, y);

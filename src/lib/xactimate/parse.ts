@@ -15,6 +15,14 @@ const CONTINUATION = new RegExp(String.raw`^(.*?)\s*(${QTY})\s+(${UNIT})\s+${TAI
 const PARTIAL = new RegExp(String.raw`^(.+?)\s+(${QTY})\s+(${UNIT})(?:\s|$)`);
 const MONEY_ONLY = new RegExp(`^${MONEY}$`);
 const HAS_MONEY = new RegExp(`(?:^|\\s)${MONEY}(?:\\s|$)`);
+const ENDS_WITH_MONEY = new RegExp(`(?:^|\\s)${MONEY}$`);
+
+/**
+ * An unnumbered row that may be a line item printed badly: it ends with an amount (every line item ends with its
+ * ACV or RCV) and has at least two. A note such as "267.92 LF eave x 3 ft + 119.5 LF valley x 3 ft." is neither.
+ */
+const looksLikeLineNumbers = (text: string) =>
+  ENDS_WITH_MONEY.test(text) && text.split(/\s+/).filter((t) => MONEY_ONLY.test(t)).length >= 2;
 
 /** Money columns that may follow quantity and unit, by the words of the column header row. */
 type Col = "unitPrice" | "tax" | "op" | "rcv" | "depreciation" | "acv";
@@ -94,6 +102,10 @@ export function parseEstimate(rows: TextRow[]): ParsedEstimate {
   let pending: string[] = [];         // text rows not yet known to be a note or a section name
   let pageTop = false;                // rows at the top of a page before the column header are the page's letterhead
   let open: ParsedLine | null = null; // a line whose numbers have not been found yet (description wrapped)
+  // The line just read with all its numbers. Some exports wrap the description BELOW the numbers: a following row at
+  // the same left edge and in the same font as that line is the rest of its description. Notes are printed in another
+  // font (or indented), so they never match. Without position and font (or if they differ) the row stays a note.
+  let wrapOf: { line: ParsedLine; x: number; font: string } | null = null;
   let page = 0;
 
   const last = () => est.lines.at(-1) ?? null;
@@ -119,9 +131,14 @@ export function parseEstimate(rows: TextRow[]): ParsedEstimate {
     est.lines.push(l);
   };
 
+  const wrapTarget = (row: TextRow): typeof wrapOf =>
+    row.x === undefined || row.font === undefined ? null : { line: last()!, x: row.x, font: row.font };
+
   for (const row of rows) {
     const text = row.text.trim();
     if (!text || IGNORED.some((r) => r.test(text))) continue;
+    const wrap = row.page === page ? wrapOf : null;
+    wrapOf = null;
     if (row.page !== page) {
       // Notes printed at the bottom of a page belong to the line above them.
       if (mode === "items") flushNotes();
@@ -188,6 +205,7 @@ export function parseEstimate(rows: TextRow[]): ParsedEstimate {
         lineNo: Number(full[1]), section: section || "Estimate", description: full[2].trim(),
         quantity: parseQty(full[3]), unit: full[4], ...tail, note: null, raw: text,
       });
+      wrapOf = wrapTarget(row);
       continue;
     }
     const start = ITEM_START.exec(text);
@@ -217,7 +235,14 @@ export function parseEstimate(rows: TextRow[]): ParsedEstimate {
       }
       if (!HAS_MONEY.test(text)) { open.description = `${open.description} ${text}`.trim(); open.raw = `${open.raw} ${text}`; continue; }
     }
-    if (start || HAS_MONEY.test(text)) {
+    if (wrap && pending.length === 0 && !start && !HAS_MONEY.test(text) && row.font === wrap.font && row.x !== undefined &&
+        Math.abs(row.x - wrap.x) < 1) {
+      wrap.line.description = `${wrap.line.description} ${text}`.trim();
+      wrap.line.raw = `${wrap.line.raw} ${text}`;
+      wrapOf = wrap;
+      continue;
+    }
+    if (start || looksLikeLineNumbers(text)) {
       // Looks like a line item but does not fit the columns: keep it, flagged, so nothing silently disappears.
       closeOpen();
       flushNotes();

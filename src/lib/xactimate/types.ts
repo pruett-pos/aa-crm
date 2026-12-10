@@ -1,7 +1,8 @@
 import type { Division, MoneyMismatch, XactimateSummary } from "../rules.ts";
 
 /** One row of text on a PDF page, left to right. */
-export type TextRow = { page: number; y: number; text: string };
+/** One printed row. x and font are those of its first piece of text, when the PDF reader gives them. */
+export type TextRow = { page: number; y: number; text: string; x?: number; font?: string };
 
 /** Something the parser could not read. It is shown on the review screen and is never guessed. */
 export type ParseProblem = { field: string; message: string; raw?: string };

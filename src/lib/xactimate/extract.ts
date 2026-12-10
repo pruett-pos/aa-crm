@@ -6,7 +6,7 @@ import type { TextRow } from "./types.ts";
 const ROW_TOLERANCE = 2;
 export const MAX_PAGES = 200;
 
-type Item = { str: string; x: number; y: number };
+type Item = { str: string; x: number; y: number; font?: string };
 
 /** Read every page's text and group it into rows, top to bottom, left to right. */
 export async function extractRows(pdfBytes: Uint8Array): Promise<TextRow[]> {
@@ -18,9 +18,9 @@ export async function extractRows(pdfBytes: Uint8Array): Promise<TextRow[]> {
     const page = await pdf.getPage(n);
     const content = await page.getTextContent();
     const items: Item[] = [];
-    for (const it of content.items as { str?: string; transform?: number[] }[]) {
+    for (const it of content.items as { str?: string; transform?: number[]; fontName?: string }[]) {
       if (typeof it.str !== "string" || !it.transform || it.str.trim() === "") continue;
-      items.push({ str: it.str, x: it.transform[4], y: it.transform[5] });
+      items.push({ str: it.str, x: it.transform[4], y: it.transform[5], font: it.fontName });
     }
     rows.push(...groupRows(items, n));
   }
@@ -37,9 +37,10 @@ export function groupRows(items: Item[], page: number): TextRow[] {
     if (g && Math.abs(g[0].y - it.y) <= ROW_TOLERANCE) g.push(it);
     else groups.push([it]);
   }
-  return groups.map((g) => ({
-    page,
-    y: g[0].y,
-    text: g.sort((a, b) => a.x - b.x).map((i) => i.str.trim()).join(" ").replace(/\s+/g, " ").trim(),
-  }));
+  return groups.map((g) => {
+    g.sort((a, b) => a.x - b.x);
+    const row: TextRow = { page, y: g[0].y, text: g.map((i) => i.str.trim()).join(" ").replace(/\s+/g, " ").trim(), x: g[0].x };
+    if (g[0].font) row.font = g[0].font;
+    return row;
+  });
 }

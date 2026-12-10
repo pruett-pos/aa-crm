@@ -53,6 +53,37 @@ test("page breaks: the letterhead on each page is never a note, and CONTINUED se
   assert.ok(isClean(checkEstimate(e.lines, e.summary)));
 });
 
+test("A&A's own export: description wrapped below the numbers, notes in italics, notes that start with a measurement", async () => {
+  const sections = SAMPLE_FAKE.sections.map((sec) => ({
+    ...sec,
+    lines: sec.lines.map((l, i) => (sec.name === "Roof" && i === 0 ? { ...l, note: "267.92 LF eave x 3 ft + 119.5 LF valley x 3 ft." } : l)),
+  }));
+  const fake = { ...SAMPLE_FAKE, sections, layout: "wrapBelow" as const };
+  const e = await read(await fakeXactimatePdf(fake));
+  const all = sections.flatMap((s) => s.lines);
+  assert.equal(e.lines.length, all.length, "a note that starts with a number is not a line item");
+  e.lines.forEach((l, i) => {
+    const want = all[i];
+    assert.equal(l.description, want.descriptionWrap ? `${want.description} ${want.descriptionWrap}` : want.description);
+    assert.equal(l.note, want.note ?? null);
+    assert.deepEqual(l.problems, []);
+  });
+  assert.ok(isClean(checkEstimate(e.lines, e.summary)));
+});
+
+test("an unnumbered row that ends in amounts is still kept and flagged as an unreadable line", () => {
+  const rows = [
+    { page: 1, y: 700, text: "Price List: MORO8X_SEP26" },
+    { page: 1, y: 690, text: "Roof" },
+    { page: 1, y: 680, text: "DESCRIPTION QUANTITY UNIT PRICE TAX O&P RCV DEPREC. ACV" },
+    { page: 1, y: 670, text: "1. Step flashing 9.67 LF 9.33 1.84 18.40 110.46 (0.00) 110.46" },
+    { page: 1, y: 660, text: "Drip edge 2l2.40 LF 3.31 15.90 143.80" },
+  ];
+  const e = parseEstimate(rows);
+  assert.equal(e.lines.length, 2);
+  assert.ok(e.lines[1].problems.length > 0);
+});
+
 test("a summary that does not match its lines is flagged, not corrected", async () => {
   const e = await read(await fakeXactimatePdf({ ...SAMPLE_FAKE, summaryOverride: { rcv: 1_000_000 } }));
   assert.equal(e.summary.rcvCents, 1_000_000, "the PDF's figure is kept as printed");
@@ -100,6 +131,11 @@ test("the A&A sample export: 12 lines, sections, and totals matching $26,654.86 
   assert.deepEqual(c.lineMismatches, []);
   for (const s of ["Roof", "Gutters", "Debris Removal"]) assert.ok(e.sections.some((x) => x.includes(s)), s);
   assert.ok(e.lines.some((l) => /waste/i.test(l.note ?? "")));
+  // Descriptions wrap below the numbers in this export; notes are in another font.
+  assert.equal(e.lines[1].description, "Laminated - comp. shingle rfg. - w/out felt");
+  assert.equal(e.lines[10].description, 'R&R Gutter / downspout - aluminum - up to 5"');
+  assert.equal(e.lines[3].note, "267.92 LF eave x 3 ft + 119.5 LF valley x 3 ft.");
+  assert.equal(e.lines[11].note, "Gutter debris - aluminum gutter and downspout, approx. 307 lb.");
 });
 
 test("the sample fixture carries no real customer data", { skip: noFixture }, async () => {

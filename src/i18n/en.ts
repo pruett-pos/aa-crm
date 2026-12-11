@@ -1039,6 +1039,7 @@ export const en = {
       contract_signed: "This job has a signed contract, so its scopes can't change.",
       rate_limited: "Too many attempts. Wait a few minutes.",
       in_use: "This template is used by a package. Take it out of the package first.",
+      carrier_priced: "This is the carrier's Xactimate estimate. Import a revised estimate to change it.",
       generic: "Could not save. Try again.",
     } as Record<string, string>,
     // Combined packages (Settings > Templates): one pick fills several trades, each from one of the templates above.
@@ -1087,6 +1088,7 @@ export const en = {
       addedTrade: "added to the job",
       needsMeasurement: (n: number) => `${n} lines need a measurement`,
       enterOnSite: (n: number) => `${n} lines to enter on site`,
+      carrierKept: (tiers: string) => `${tiers} kept as the carrier's Xactimate estimate (not filled)`,
       reviewSave: "Review each trade, then save. Lines with a blank quantity need one before saving.",
       saveAll: "Save all trades",
       dismiss: "Close",

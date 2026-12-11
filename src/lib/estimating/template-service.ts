@@ -10,7 +10,7 @@ import { autoSpecProblem, cleanAutoSpec, type QtyMode, type Template, type Templ
 // it to a company template) but not change it.
 
 export type TemplateErrorCode = "not_found" | "forbidden" | "invalid_template" | "no_scope" | "contract_signed" | "wrong_trade"
-  | "in_use" | "needs_trades" | "needs_choice" | "cannot_add_trade";
+  | "in_use" | "needs_trades" | "needs_choice" | "cannot_add_trade" | "carrier_priced";
 
 export class TemplateError extends Error {
   code: TemplateErrorCode;

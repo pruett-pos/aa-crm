@@ -40,6 +40,11 @@ export type FillResult = {
   measurements: { id: string; source: MeasurementRecord["source"]; createdAt: Date } | null;
   tiers: AppliedTier[];
   leftOut: LeftOut[];
+  /**
+   * Tiers of this trade that are the carrier's Xactimate estimate (insurance jobs). They are never filled: the template's
+   * lines for them are dropped, and the carrier package changes only by importing a revised estimate.
+   */
+  carrierKept: Tier[];
   /** The products the lines use (for the builder's live preview, which prices with the same computeScope). */
   products: Pick<Product, "id" | "name" | "unit" | "specialOrder" | "retailCents" | "costCents" | "active">[];
 };
@@ -49,17 +54,34 @@ export async function fillFromTemplate(
   deps: ScopeAutoDeps, user: AuthUser, a: { jobId: string; templateId: string; division: string; tier: Tier },
 ): Promise<FillResult> {
   const job = await writableJob(deps, user, a.jobId);
+  const r = await fillTrade(deps, user, job, a);
+  if (r.tiers.length === 0 && r.carrierKept.length > 0) {
+    throw new TemplateError("carrier_priced", "This is the carrier's Xactimate estimate. Import a revised estimate to change it.");
+  }
+  return r;
+}
+
+/** Fill one trade of a writable job from a template, leaving carrier-priced tiers out. */
+async function fillTrade(
+  deps: ScopeAutoDeps, user: AuthUser, job: Awaited<ReturnType<typeof writableJob>>,
+  a: { templateId: string; division: string; tier: Tier },
+): Promise<FillResult> {
   if (!job.divisions.includes(a.division as Division)) throw new TemplateError("wrong_trade");
   const t = await getTemplate(deps.templates, user, a.templateId);
   if (t.division !== a.division) throw new TemplateError("wrong_trade", "That template is for another trade");
   const m = await jobMeasurements(deps, job.id);
   const products = await deps.scopes.listProducts();
-  const { tiers, leftOut } = applyTemplate(t, m, products, { intoTier: a.tier });
+  const applied = applyTemplate(t, m, products, { intoTier: a.tier });
+  const carrier = new Set((await deps.scopes.listScopes(job.id))
+    .filter((s) => s.division === a.division && s.pricing === "carrier").map((s) => s.tier));
+  const tiers = applied.tiers.filter((x) => !carrier.has(x.tier));
+  const leftOut = applied.leftOut.filter((x) => !carrier.has(x.tier));
+  const carrierKept = applied.tiers.filter((x) => carrier.has(x.tier)).map((x) => x.tier);
   const used = new Set(tiers.flatMap((x) => x.items.map((i) => i.productId).filter(Boolean)));
   return {
     template: { id: t.id, name: t.name, tiered: t.tiered },
     measurements: m ? { id: m.id, source: m.source, createdAt: m.createdAt } : null,
-    tiers, leftOut,
+    tiers, leftOut, carrierKept,
     products: products.filter((p) => used.has(p.id)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, specialOrder: p.specialOrder, retailCents: p.retailCents, costCents: p.costCents ?? null, active: p.active !== false })),
   };
 }
@@ -139,6 +161,8 @@ export type PackageTradeSummary = {
   linesAdded: number;
   tiers: Tier[];
   leftOut: LeftOut[];
+  /** Tiers not filled because they are the carrier's Xactimate estimate. */
+  carrierKept: Tier[];
   /** Lines kept with a blank quantity: measured lines with no measurement yet, and "enter on site" lines. */
   needsMeasurement: number;
   enterOnSite: number;
@@ -159,6 +183,7 @@ export function packageSummary(trades: PackageTrade[], added: Division[] = []): 
       linesAdded: items.length,
       tiers: t.result?.tiers.map((x) => x.tier) ?? [],
       leftOut: t.result?.leftOut ?? [],
+      carrierKept: t.result?.carrierKept ?? [],
       needsMeasurement: items.filter((i) => i.status === "needs_measurement").length,
       enterOnSite: items.filter((i) => i.status === "enter_on_site").length,
     };
@@ -206,8 +231,10 @@ export async function fillFromPackage(
       trades.push({ division: d, templateName: item.templateName, action: "skipped", replace: false, result: null });
       continue;
     }
-    const result = await fillFromTemplate(deps, user, { jobId: job.id, templateId: item.templateId, division: d, tier: a.tier });
-    trades.push({ division: d, templateName: item.templateName, action: "filled", replace: choices[d] === "replace", result });
+    const result = await fillTrade(deps, user, job, { templateId: item.templateId, division: d, tier: a.tier });
+    // Every tier it would fill is the carrier's estimate: nothing to fill, the trade is skipped (the summary says why).
+    const action = result.tiers.length === 0 && result.carrierKept.length > 0 ? "skipped" : "filled";
+    trades.push({ division: d, templateName: item.templateName, action, replace: action === "filled" && choices[d] === "replace", result });
   }
   return { package: { id: pkg.id, name: pkg.name }, addedDivisions: toAdd, trades, summary: packageSummary(trades, toAdd) };
 }

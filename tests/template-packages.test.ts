@@ -14,7 +14,7 @@ import { TemplateError, deleteTemplate, updateTemplate, type TemplateInput } fro
 import {
   createPackage, deletePackage, getPackage, listPackages, packageDivisions, promotePackage, updatePackage, type PackageInput,
 } from "../src/lib/estimating/package-service.ts";
-import { fillFromPackage, packageSummary, type PackageFillDeps } from "../src/lib/estimating/scope-auto.ts";
+import { fillFromPackage, fillFromTemplate, packageSummary, type PackageFillDeps } from "../src/lib/estimating/scope-auto.ts";
 import type { AutoSpec, TemplateLine } from "../src/lib/estimating/templates.ts";
 
 const user = (id: string, role: Role): AuthUser => ({ id, email: `${id}@example.com`, fullName: id, role, active: true } as AuthUser);
@@ -250,6 +250,47 @@ test("apply: a tiered template fills Good/Better/Best, a non-tiered one the tier
   assert.deepEqual(out.trades.map((t) => t.result!.tiers.map((x) => x.tier)), [["good", "better", "best"], ["best"]]);
 });
 
+// An insurance job's roofing Good is the carrier's imported Xactimate estimate (PR #19): it changes only by importing a
+// revised estimate, so neither a package nor a single template ever fills it.
+async function carrierRoofGood(s: ReturnType<typeof setup>) {
+  await saveRoofLines(s, "good");
+  const good = s.scopes.scopes.find((x) => x.division === "roofing" && x.tier === "good")!;
+  (good as { pricing?: string }).pricing = "carrier";
+}
+
+test("apply: a tiered template fills Better and Best but never the carrier's Xactimate Good", async () => {
+  const s = setup();
+  await s.measure();
+  const p = await storm(s, { tieredRoof: true });
+  await carrierRoofGood(s);
+  const out = await fillFromPackage(s.fill, est, { jobId: "j1", packageId: p.id, tier: "good", choices: { roofing: "replace" } });
+  const roofTrade = out.trades[0];
+  assert.equal(roofTrade.action, "filled");
+  assert.deepEqual(roofTrade.result!.tiers.map((x) => x.tier), ["better", "best"]);
+  assert.deepEqual(roofTrade.result!.carrierKept, ["good"]);
+  assert.ok(roofTrade.result!.leftOut.every((l) => l.tier !== "good"));
+  assert.deepEqual(out.summary[0].carrierKept, ["good"]);
+  assert.deepEqual(out.summary[0].tiers, ["better", "best"]);
+  assert.equal(out.trades[1].action, "filled");
+});
+
+test("apply: a non-tiered template on the carrier's tier skips that trade and says why; a single template is refused", async () => {
+  const s = setup();
+  await s.measure();
+  const p = await storm(s);
+  await carrierRoofGood(s);
+  const out = await fillFromPackage(s.fill, est, { jobId: "j1", packageId: p.id, tier: "good", choices: { roofing: "replace" } });
+  assert.deepEqual(out.trades.map((t) => [t.division, t.action, t.replace]), [["roofing", "skipped", false], ["gutters", "filled", false]]);
+  assert.deepEqual(out.summary[0].carrierKept, ["good"]);
+  assert.equal(out.summary[0].linesAdded, 0);
+  const roofTemplateId = (await getPackage(s.packages, est, p.id)).items.find((i) => i.division === "roofing")!.templateId;
+  assert.equal(await code(fillFromTemplate(s.fill, est, { jobId: "j1", templateId: roofTemplateId, division: "roofing", tier: "good" })), "carrier_priced");
+  // Better is not the carrier's: the same template fills it.
+  const better = await fillFromTemplate(s.fill, est, { jobId: "j1", templateId: roofTemplateId, division: "roofing", tier: "better" });
+  assert.deepEqual(better.tiers.map((x) => x.tier), ["better"]);
+  assert.deepEqual(better.carrierKept, []);
+});
+
 test("apply: a trade the job doesn't list is added only once the estimator confirms it", async () => {
   const s = setup(["roofing"]);
   await s.measure();
@@ -299,10 +340,10 @@ test("summary: per trade, lines added and what was left out (no product, no rate
   // No measurements yet: measured lines are kept blank.
   const out = await fillFromPackage(s.fill, est, { jobId: "j1", packageId: p.id, tier: "good" });
   assert.deepEqual(out.summary, [
-    { division: "roofing", action: "filled", added: false, linesAdded: 1, tiers: ["good"], leftOut: [{ tier: "good", label: "Install", reason: "no_rate" }], needsMeasurement: 1, enterOnSite: 0 },
-    { division: "gutters", action: "filled", added: false, linesAdded: 2, tiers: ["good"], leftOut: [{ tier: "good", label: "Product", reason: "no_product" }], needsMeasurement: 1, enterOnSite: 1 },
+    { division: "roofing", action: "filled", added: false, linesAdded: 1, tiers: ["good"], leftOut: [{ tier: "good", label: "Install", reason: "no_rate" }], carrierKept: [], needsMeasurement: 1, enterOnSite: 0 },
+    { division: "gutters", action: "filled", added: false, linesAdded: 2, tiers: ["good"], leftOut: [{ tier: "good", label: "Product", reason: "no_product" }], carrierKept: [], needsMeasurement: 1, enterOnSite: 1 },
   ]);
   assert.deepEqual(packageSummary([{ division: "siding", templateName: "x", action: "skipped", replace: false, result: null }]), [
-    { division: "siding", action: "skipped", added: false, linesAdded: 0, tiers: [], leftOut: [], needsMeasurement: 0, enterOnSite: 0 },
+    { division: "siding", action: "skipped", added: false, linesAdded: 0, tiers: [], leftOut: [], carrierKept: [], needsMeasurement: 0, enterOnSite: 0 },
   ]);
 });

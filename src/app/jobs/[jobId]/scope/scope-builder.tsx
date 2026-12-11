@@ -389,6 +389,7 @@ export function ScopeBuilder(props: {
                 ...s.leftOut.map((l) => `${en.scope.tiers[l.tier]}: ${l.label} (${tt.leftReason[l.reason] ?? l.reason})`),
                 ...(s.needsMeasurement > 0 ? [tp.needsMeasurement(s.needsMeasurement)] : []),
                 ...(s.enterOnSite > 0 ? [tp.enterOnSite(s.enterOnSite)] : []),
+                ...(s.carrierKept.length > 0 ? [tp.carrierKept(s.carrierKept.map((t) => en.scope.tiers[t]).join(", "))] : []),
               ];
               return (
                 <li key={s.division}>

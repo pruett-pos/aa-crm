@@ -14,6 +14,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: "marketing", href: "/settings/marketing", title: en.nav.marketing, description: d.marketing, show: admin },
   { key: "products", href: "/settings/products", title: en.nav.products, description: d.products, show: admin },
   { key: "templates", href: "/settings/templates", title: en.nav.templates, description: d.templates, show: admin },
+  { key: "xactimate", href: "/settings/xactimate", title: en.nav.xactimateMappings, description: d.xactimate, show: admin },
   { key: "aerial", href: "/settings/aerial", title: en.aerial.settings.title, description: d.aerial, show: admin },
   { key: "hover", href: "/settings/hover", title: en.nav.hover, description: d.hover, show: admin },
   { key: "audit", href: "/settings/audit", title: en.nav.audit, description: d.audit, show: admin },

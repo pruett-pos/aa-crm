@@ -1,5 +1,6 @@
 import type { Division } from "../rules.ts";
 import { TIERS, type StoredScope, type Tier } from "../scopes/types.ts";
+import { customerLines } from "../scopes/service.ts";
 
 /**
  * Presentation mode: what the customer sees on the estimator's tablet. Built from a whitelist, so
@@ -32,7 +33,7 @@ export function presentationView(
       if (!s || s.saleCents <= 0 || s.items.length === 0) return [];
       return [{
         scopeId: s.id, tier, title: s.title, saleCents: s.saleCents,
-        included: s.items.map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit ?? null })),
+        included: customerLines(s).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit ?? null })),
         monthlyCents: null,
       }];
     }),

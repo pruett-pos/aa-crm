@@ -10,6 +10,7 @@ import type { ScopeView } from "@/lib/scopes/service.ts";
 import type { CatalogItem } from "@/lib/scopes/load.ts";
 import { TIERS, type LineKind, type ScopeItemInput, type Tier } from "@/lib/scopes/types.ts";
 import { Stepper } from "./stepper.tsx";
+import { CarrierScopeView } from "./carrier-scope-view.tsx";
 import { ProductPicker } from "@/app/components/product-picker.tsx";
 import { DIVISIONS } from "@/lib/leads/types.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS, commissionRateBps, type Division } from "@/lib/rules.ts";
@@ -121,6 +122,8 @@ export function ScopeBuilder(props: {
   const [savedMap, setSavedMap] = useState<Record<string, ScopeView>>(() =>
     Object.fromEntries(props.initial.map((s) => [keyOf(s.division, s.tier), s])));
   const saved = savedMap[key];
+  // An imported Xactimate estimate is shown read-only; it changes only by importing a revised estimate.
+  const carrier = saved?.pricing === "carrier";
   const draft = drafts[key] ?? draftFrom(saved, tier);
 
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
@@ -340,6 +343,19 @@ export function ScopeBuilder(props: {
         ))}
       </div>
 
+      {carrier && saved ? (
+        <>
+          <CarrierScopeView scope={saved} />
+          {canEdit && !locked && (
+            <div className="row">
+              {selectedTier !== tier && <button className="secondary" onClick={selectThis}>{en.contract.selectPackage}</button>}
+              {selectedTier === tier && <span className="badge">{en.contract.selected}</span>}
+              {selectFailed && <span className="error">{en.contract.selectFailed}</span>}
+            </div>
+          )}
+          {canEdit && locked && <p className="muted">{en.contract.locked}</p>}
+        </>
+      ) : (<>
       {!canEdit && <p className="muted">{en.scope.readOnly}</p>}
       {!canEdit && !saved && <p className="muted">{en.scope.noScopeYet}</p>}
 
@@ -518,6 +534,7 @@ export function ScopeBuilder(props: {
         </div>
       )}
       {canEdit && locked && <p className="muted">{en.contract.locked}</p>}
+      </>)}
     </div>
   );
 }

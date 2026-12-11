@@ -6,6 +6,7 @@ import { renderContractPdf, renderSignedContractPdf, type ContractData } from ".
 import type { ContractStore, DocumentRecord, JobStageOrClosed } from "./types.ts";
 import { DIVISIONS } from "../leads/types.ts";
 import type { Tier } from "../scopes/types.ts";
+import { customerLines } from "../scopes/service.ts";
 
 export type ContractErrorCode =
   | "not_found" | "no_selection" | "missing_customer" | "job_closed" | "already_signed" | "not_draft"
@@ -91,7 +92,8 @@ export async function prepareContract(
     const s = chosen.get(d)!;
     return {
       divisionLabel: labelFor(d), packageTitle: s.title, subtotalCents: s.saleCents,
-      items: s.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPriceCents: i.unitPriceCents, color: i.color })),
+      // A carrier-priced (insurance) package shows the carrier's lines; its cost lines are never on the contract.
+      items: customerLines(s).map((i) => ({ description: i.description, quantity: i.quantity, unitPriceCents: i.unitPriceCents, color: i.color })),
     };
   });
   const data: ContractData = {

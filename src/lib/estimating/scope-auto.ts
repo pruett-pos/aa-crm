@@ -92,6 +92,8 @@ export async function refreshQuantities(deps: ScopeAutoDeps, user: AuthUser, job
   const out: RefreshResult["changes"] = [];
   const toSave = [];
   for (const s of await deps.scopes.listScopes(job.id)) {
+    // A carrier-priced (Xactimate) scope takes its quantities from the carrier, never from measurements.
+    if (s.pricing === "carrier") continue;
     const { quantities, changes } = planRefresh(s.items, m);
     out.push(...changes.map((c) => ({ ...c, division: s.division, tier: s.tier })));
     if (!changes.some((c) => c.kind !== "missing")) continue;

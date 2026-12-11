@@ -267,3 +267,99 @@ export function invoiceGate(a: {
 export function stageAfterPayment(stage: string, balanceCents: number): Stage | null {
   return (stage === "invoiced" || stage === "depreciation_pending") && balanceCents <= 0 ? "paid_in_full" : null;
 }
+
+// ---------- Xactimate (insurance carrier estimates) ----------
+// Decided by AL (2026-12): an insurance job's revenue is the carrier's RCV as priced in the imported estimate, and its
+// cost is A&A's own mapped cost (Pruett Builder materials + sub labor rates). Commission and margin run on those two
+// through the usual grossMarginBps / commission rules. Nothing here guesses: a number that does not add up is reported.
+
+/**
+ * A money amount as Xactimate prints it, in cents: "1,879.07", "0.00", "(313.18)" and "<313.18>" (depreciation is
+ * printed in brackets; the amount is returned as a positive number). Null when it is not exactly a money amount.
+ */
+export function parseXactimateMoneyCents(token: string): number | null {
+  let s = token.trim().replace(/^\$/, "");
+  const bracketed = /^\((.*)\)$/.exec(s) ?? /^<(.*)>$/.exec(s);
+  if (bracketed) s = bracketed[1].trim().replace(/^\$/, "");
+  if (s.startsWith("-")) s = s.slice(1);
+  if (!/^(\d{1,3}(,\d{3})+|\d+)\.\d{2}$/.test(s)) return null;
+  const [whole, frac] = s.replace(/,/g, "").split(".");
+  const cents = Number(whole) * 100 + Number(frac);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+/** Quantity x unit price, rounded to the cent once per line (how Xactimate and scopeTotals both round). */
+export function lineExtensionCents(quantity: number, unitPriceCents: number): number {
+  return Math.round(quantity * unitPriceCents);
+}
+
+/** Allowed difference when checking a printed figure against the numbers it should add up from (rounding). */
+export const XACTIMATE_TOLERANCE_CENTS = 1;
+
+export type XactimateLineNumbers = {
+  quantity: number | null; unitPriceCents: number | null; taxCents: number | null; opCents: number | null;
+  rcvCents: number | null; depreciationCents: number | null; acvCents: number | null;
+};
+export type MoneyMismatch = { field: string; pdfCents: number; computedCents: number };
+
+/** Does one line add up? RCV = quantity x unit price + tax + O&P, and ACV = RCV - depreciation. Unread numbers are skipped (reported elsewhere). */
+export function xactimateLineMismatches(l: XactimateLineNumbers): MoneyMismatch[] {
+  const out: MoneyMismatch[] = [];
+  if (l.quantity !== null && l.unitPriceCents !== null && l.taxCents !== null && l.opCents !== null && l.rcvCents !== null) {
+    const computed = lineExtensionCents(l.quantity, l.unitPriceCents) + l.taxCents + l.opCents;
+    if (Math.abs(computed - l.rcvCents) > XACTIMATE_TOLERANCE_CENTS) out.push({ field: "rcv", pdfCents: l.rcvCents, computedCents: computed });
+  }
+  if (l.rcvCents !== null && l.depreciationCents !== null && l.acvCents !== null) {
+    const computed = l.rcvCents - l.depreciationCents;
+    if (Math.abs(computed - l.acvCents) > XACTIMATE_TOLERANCE_CENTS) out.push({ field: "acv", pdfCents: l.acvCents, computedCents: computed });
+  }
+  return out;
+}
+
+export type XactimateSummary = {
+  lineItemTotalCents: number | null; materialTaxCents: number | null; overheadCents: number | null; profitCents: number | null;
+  rcvCents: number | null; depreciationCents: number | null; acvCents: number | null; deductibleCents: number | null;
+  netClaimCents: number | null;
+};
+
+/** The totals worked out from the lines (every line must be fully read for a total to exist). */
+export function xactimateLineTotals(lines: XactimateLineNumbers[]): {
+  lineItemTotalCents: number | null; taxCents: number | null; opCents: number | null;
+  rcvCents: number | null; depreciationCents: number | null; acvCents: number | null;
+} {
+  const sum = (f: (l: XactimateLineNumbers) => number | null) =>
+    lines.reduce<number | null>((s, l) => { const v = f(l); return s === null || v === null ? null : s + v; }, 0);
+  return {
+    lineItemTotalCents: sum((l) => (l.quantity === null || l.unitPriceCents === null ? null : lineExtensionCents(l.quantity, l.unitPriceCents))),
+    taxCents: sum((l) => l.taxCents),
+    opCents: sum((l) => l.opCents),
+    rcvCents: sum((l) => l.rcvCents),
+    depreciationCents: sum((l) => l.depreciationCents),
+    acvCents: sum((l) => l.acvCents),
+  };
+}
+
+/**
+ * Check the PDF's summary against its own lines and against itself. Every figure that was read and does not match is
+ * returned; nothing is corrected. RCV = line item total + tax + overhead + profit; ACV = RCV - depreciation;
+ * net claim = ACV - deductible.
+ */
+export function xactimateSummaryMismatches(lines: XactimateLineNumbers[], s: XactimateSummary): MoneyMismatch[] {
+  const t = xactimateLineTotals(lines);
+  const out: MoneyMismatch[] = [];
+  const check = (field: string, pdf: number | null, computed: number | null) => {
+    if (pdf !== null && computed !== null && Math.abs(pdf - computed) > XACTIMATE_TOLERANCE_CENTS) out.push({ field, pdfCents: pdf, computedCents: computed });
+  };
+  check("lineItemTotal", s.lineItemTotalCents, t.lineItemTotalCents);
+  check("materialTax", s.materialTaxCents, t.taxCents);
+  check("overheadAndProfit", s.overheadCents !== null && s.profitCents !== null ? s.overheadCents + s.profitCents : null, t.opCents);
+  check("rcv", s.rcvCents, t.rcvCents);
+  check("depreciation", s.depreciationCents, t.depreciationCents);
+  check("acv", s.acvCents, t.acvCents);
+  if (s.lineItemTotalCents !== null && s.materialTaxCents !== null && s.overheadCents !== null && s.profitCents !== null) {
+    check("rcvFromSummary", s.rcvCents, s.lineItemTotalCents + s.materialTaxCents + s.overheadCents + s.profitCents);
+  }
+  if (s.rcvCents !== null && s.depreciationCents !== null) check("acvFromSummary", s.acvCents, s.rcvCents - s.depreciationCents);
+  if (s.acvCents !== null && s.deductibleCents !== null) check("netClaim", s.netClaimCents, s.acvCents - s.deductibleCents);
+  return out;
+}

@@ -205,7 +205,7 @@ export async function saveScopeAsTemplate(
   if (!job) throw new TemplateError("not_found");
   if (!canWriteScopes(u, job)) throw new TemplateError("forbidden");
   if (!job.divisions.includes(a.division as Division)) throw new TemplateError("wrong_trade");
-  const scopes = (await d.scopes.listScopes(job.id)).filter((s) => s.division === a.division && s.items.length > 0)
+  const scopes = (await d.scopes.listScopes(job.id)).filter((s) => s.division === a.division && s.items.length > 0 && s.pricing !== "carrier")
     .sort((x, y) => TIERS.indexOf(x.tier) - TIERS.indexOf(y.tier));
   if (scopes.length === 0) throw new TemplateError("no_scope", "Save a package for this trade first");
   const tiered = scopes.length > 1;

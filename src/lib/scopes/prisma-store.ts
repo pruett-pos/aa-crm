@@ -12,7 +12,7 @@ type DbItem = {
 };
 type DbScope = {
   id: string; division: string; selected: boolean; tier: string; title: string; saleCents: bigint; costCents: bigint;
-  targetMarginBps: number; items: DbItem[];
+  targetMarginBps: number; items: DbItem[]; pricing?: string;
 };
 
 export function toStored(s: DbScope): StoredScope {
@@ -20,7 +20,7 @@ export function toStored(s: DbScope): StoredScope {
   const costCents = Number(s.costCents);
   return {
     id: s.id, division: s.division as Division, selected: s.selected, tier: s.tier as Tier, title: s.title, targetMarginBps: s.targetMarginBps,
-    saleCents, costCents,
+    saleCents, costCents, pricing: s.pricing === "carrier" ? "carrier" : "margin",
     marginBps: saleCents > 0 ? Math.round(((saleCents - costCents) * 10000) / saleCents) : 0,
     items: [...s.items].sort((a, b) => a.sortOrder - b.sortOrder).map((i) => ({
       id: i.id, kind: i.kind as LineKind, sortOrder: i.sortOrder, productId: i.productId,
@@ -85,11 +85,13 @@ export function createPrismaScopeStore(db: PrismaClient): ScopeStore {
           where: { jobId_division_tier: { jobId, division: scope.division, tier: scope.tier } },
           create: {
             jobId, division: scope.division, tier: scope.tier, title: scope.title, targetMarginBps: scope.targetMarginBps,
-            saleCents: BigInt(scope.saleCents), costCents: BigInt(scope.costCents),
+            saleCents: BigInt(scope.saleCents), costCents: BigInt(scope.costCents), pricing: scope.pricing ?? "margin",
           },
           update: {
             title: scope.title, targetMarginBps: scope.targetMarginBps,
-            saleCents: BigInt(scope.saleCents), costCents: BigInt(scope.costCents),
+            saleCents: BigInt(scope.saleCents), costCents: BigInt(scope.costCents), pricing: scope.pricing ?? "margin",
+            // A package saved from the builder is no longer the imported estimate.
+            ...(scope.pricing === "carrier" ? {} : { xactimateEstimateId: null }),
           },
         });
         await tx.scopeItem.deleteMany({ where: { scopeId: row.id } });

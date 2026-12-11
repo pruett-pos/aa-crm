@@ -340,3 +340,14 @@ table.lines th.num { text-align: right; }
 .pin-marker { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #D4A24C; border: 3px solid #1F3A5F; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 .pin-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
 .pin-controls button { min-height: 48px; min-width: 48px; }
+
+/* Xactimate import review */
+.table-scroll { overflow-x: auto; }
+table.lines td.bad input, table.lines td.bad { background: #fde8e8; }
+table.lines td.bad input { outline: 2px solid #9b1c1c; }
+table.lines input.num { width: 6.5rem; text-align: right; }
+table.lines input.qty { width: 5rem; text-align: right; }
+table.lines input.unit { width: 3.5rem; }
+table.lines input.desc { min-width: 20rem; width: 100%; }
+.map-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem; }
+.map-item input.factor { width: 4.5rem; }

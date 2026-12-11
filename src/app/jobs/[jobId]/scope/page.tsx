@@ -14,6 +14,9 @@ import { ContractPanel } from "./contract-panel.tsx";
 import { MeasurementsPanel } from "./measurements-panel.tsx";
 import { AerialPanel } from "../aerial-panel.tsx";
 import { getAerialStore } from "@/lib/aerial/index.ts";
+import { xactimateDeps } from "@/lib/xactimate/index.ts";
+import { listForJob } from "@/lib/xactimate/service.ts";
+import { XactimatePanel } from "./xactimate-panel.tsx";
 
 export default async function ScopePage({ params }: { params: Promise<{ jobId: string }> }) {
   const user = await getCurrentUser();
@@ -27,6 +30,8 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
   const latest = (await getMeasurementStore().list(jobId))[0];
   const contract = await loadContractInfo(getContractStore(), jobId);
   const aerialJob = await getAerialStore().getJob(jobId);
+  // Insurance jobs: the people who build the scope can import the carrier's Xactimate estimate.
+  const xactimate = data.canEdit && data.job.jobType === "insurance" ? await listForJob(xactimateDeps(), user, jobId) : null;
 
   return (
     <>
@@ -34,6 +39,7 @@ export default async function ScopePage({ params }: { params: Promise<{ jobId: s
       <h1>{en.scope.title(data.job.jobNumber)}</h1>
       {data.canEdit && <p><Link className="button big" href={`/jobs/${data.job.id}/present`}>{en.present.openButton}</Link></p>}
       {aerialJob && <AerialPanel job={aerialJob} isAdmin={user.role === "admin"} />}
+      {xactimate && <XactimatePanel jobId={data.job.id} estimates={xactimate.map((e) => ({ ...e, importedAt: e.importedAt.toISOString() }))} />}
       <MeasurementsPanel jobId={data.job.id} />
       <ScopeBuilder
         jobId={data.job.id}

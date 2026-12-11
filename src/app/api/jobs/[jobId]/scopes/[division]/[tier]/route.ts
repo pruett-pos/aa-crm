@@ -57,6 +57,12 @@ export async function PUT(req: Request, { params }: Ctx) {
     return Response.json({ error: "contract_signed", message: "This job has a signed contract" }, { status: 409 });
   }
 
+  // An imported Xactimate estimate is changed only by importing a revised estimate (it is priced by the carrier).
+  const existing = (await store.listScopes(job.id)).find((s) => s.division === division && s.tier === tier);
+  if (existing?.pricing === "carrier") {
+    return Response.json({ error: "carrier_priced", message: "This package is the carrier's Xactimate estimate. Import a revised estimate to change it." }, { status: 409 });
+  }
+
   try {
     // Automatic quantities are worked out again here from the job's newest Hover / typed-in measurements.
     const items = parsed.data.items.some((i) => i.auto && !i.manual)

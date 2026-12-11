@@ -15,7 +15,7 @@ import { ProductPicker } from "@/app/components/product-picker.tsx";
 import { DIVISIONS } from "@/lib/leads/types.ts";
 import { SCOPE_DEFAULT_TARGET_MARGIN_BPS, commissionRateBps, type Division } from "@/lib/rules.ts";
 import { autoQuantity, planRefresh, type AutoSpec, type DraftLine, type RefreshChange } from "@/lib/estimating/templates.ts";
-import type { FillResult } from "@/lib/estimating/scope-auto.ts";
+import type { FillResult, PackageFillResult } from "@/lib/estimating/scope-auto.ts";
 import type { Measurements } from "@/lib/measurements/types.ts";
 
 /**
@@ -56,6 +56,24 @@ function lineFromTemplate(i: DraftLine): Line {
   };
 }
 
+/**
+ * Put a template's lines into a trade's drafts (one per tier it fills). `replace`: those tiers' lines are swapped for the
+ * template's; otherwise they are added after what is there. Used by "Start from template" and "Start from package".
+ */
+function fillDrafts(
+  ds: Record<string, Draft>, saved: Record<string, ScopeView>, division: string, r: FillResult, replace: boolean,
+): Record<string, Draft> {
+  const next = { ...ds };
+  for (const t of r.tiers) {
+    const k = keyOf(division, t.tier);
+    const cur = next[k] ?? draftFrom(saved[k], t.tier);
+    const fresh = t.items.map(lineFromTemplate);
+    const title = (cur.lines.length === 0 || replace) && r.template.tiered ? t.title : cur.title;
+    next[k] = { ...cur, title, lines: replace ? fresh : [...cur.lines, ...fresh] };
+  }
+  return next;
+}
+
 function toInput(d: Draft): { targetMarginBps: number; items: ScopeItemInput[] } {
   return {
     targetMarginBps: Math.round(parseFloat(d.targetPct) * 100),
@@ -86,6 +104,7 @@ export function ScopeBuilder(props: {
 }) {
   const { jobId, canEdit, role, products, commissionOwnTruck, divisions, chosen, locked, defaultSquares, latest } = props;
   const tt = en.templates;
+  const tp = en.templates.fromPackage;
   const router = useRouter();
   const showMargin = can(role, "seeScopeMargin");
 
@@ -140,9 +159,10 @@ export function ScopeBuilder(props: {
   const [saveError, setSaveError] = useState<string | null>(null);
   /** Save one package (by key). Returns whether it worked. */
   async function saveKey(k: string): Promise<boolean> {
-    const t = k.split(":")[1] as Tier;
+    const [dv, tierOf] = k.split(":");
+    const t = tierOf as Tier;
     const d = drafts[k] ?? draftFrom(savedMap[k], t);
-    const res = await fetch(`/api/jobs/${jobId}/scopes/${division}/${t}`, {
+    const res = await fetch(`/api/jobs/${jobId}/scopes/${dv}/${t}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: d.title, ...toInput(d) }),
@@ -178,15 +198,7 @@ export function ScopeBuilder(props: {
   const [tmplMsg, setTmplMsg] = useState<{ ok: boolean; text: string; left?: string[] } | null>(null);
   function addFromTemplate(r: FillResult) {
     setKnown((k) => ({ ...k, ...Object.fromEntries(r.products.map((p) => [p.id, p])) }));
-    setDrafts((ds) => {
-      const next = { ...ds };
-      for (const t of r.tiers) {
-        const k = keyOf(division, t.tier);
-        const cur = next[k] ?? draftFrom(savedMap[k], t.tier);
-        next[k] = { ...cur, title: cur.lines.length === 0 && r.template.tiered ? t.title : cur.title, lines: [...cur.lines, ...t.items.map(lineFromTemplate)] };
-      }
-      return next;
-    });
+    setDrafts((ds) => fillDrafts(ds, savedMap, division, r, false));
     if (r.tiers.length > 0 && !r.tiers.some((t) => t.tier === tier)) setTier(r.tiers[0].tier);
     setStatus("idle");
     const n = r.tiers.reduce((s, t) => s + t.items.length, 0);
@@ -196,6 +208,39 @@ export function ScopeBuilder(props: {
       left: r.leftOut.map((l) => `${en.scope.tiers[l.tier]}: ${l.label} (${tt.leftReason[l.reason] ?? l.reason})`),
     });
   }
+  // ---------- Packages: every trade at once ----------
+  const [pkgOut, setPkgOut] = useState<PackageFillResult | null>(null);
+  /** A trade has lines if a saved package or an unsaved draft for it has any. */
+  const tradeHasLines = (d: string) =>
+    Object.values(savedMap).some((v) => v.division === d && v.items.length > 0) ||
+    Object.entries(drafts).some(([k, v]) => k.startsWith(`${d}:`) && v.lines.length > 0);
+  function addFromPackage(out: PackageFillResult) {
+    const filled = out.trades.filter((x) => x.action === "filled" && x.result);
+    setKnown((k) => ({ ...k, ...Object.fromEntries(filled.flatMap((x) => x.result!.products.map((p) => [p.id, p]))) }));
+    setDrafts((ds) => filled.reduce((acc, x) => fillDrafts(acc, savedMap, x.division, x.result!, x.replace), ds));
+    const here = filled.find((x) => x.division === division) ?? filled[0];
+    if (here) {
+      setActiveTrade(here.division);
+      const tiers = here.result!.tiers.map((x) => x.tier);
+      if (tiers.length > 0 && !tiers.includes(tier)) setTier(tiers[0]);
+    }
+    setStatus("idle");
+    setTmplMsg(null);
+    setPkgOut(out);
+    if (out.addedDivisions.length > 0) router.refresh(); // the new trades' tabs
+  }
+  const pkgKeys = pkgOut
+    ? Object.keys(drafts).filter((k) => pkgOut.trades.some((x) => x.action === "filled" && k.startsWith(`${x.division}:`)))
+    : [];
+  async function savePackageTrades() {
+    setStatus("saving");
+    setSaveError(null);
+    for (const k of pkgKeys) if (!(await saveKey(k))) return setStatus("failed");
+    setStatus("saved");
+    setPkgOut(null);
+    router.refresh();
+  }
+
   async function saveAsMine() {
     const name = window.prompt(tt.saveAsMineName, tradeName(division));
     if (!name?.trim()) return;
@@ -329,7 +374,39 @@ export function ScopeBuilder(props: {
       )}
 
       {canEdit && !locked && (
-        <TemplatePicker jobId={jobId} division={division} tier={tier} onAdd={addFromTemplate} />
+        <div className="row picker-row">
+          <TemplatePicker jobId={jobId} division={division} tier={tier} onAdd={addFromTemplate} />
+          <PackagePicker jobId={jobId} tier={tier} divisions={divisions} hasLines={tradeHasLines} onApply={addFromPackage} />
+        </div>
+      )}
+      {pkgOut && (
+        <div className="ok" role="status">
+          <p><strong>{tp.summaryTitle(pkgOut.package.name)}</strong></p>
+          <ul className="list small-text">
+            {pkgOut.summary.map((s) => {
+              const trade = pkgOut.trades.find((x) => x.division === s.division)!;
+              const notes = [
+                ...s.leftOut.map((l) => `${en.scope.tiers[l.tier]}: ${l.label} (${tt.leftReason[l.reason] ?? l.reason})`),
+                ...(s.needsMeasurement > 0 ? [tp.needsMeasurement(s.needsMeasurement)] : []),
+                ...(s.enterOnSite > 0 ? [tp.enterOnSite(s.enterOnSite)] : []),
+                ...(s.carrierKept.length > 0 ? [tp.carrierKept(s.carrierKept.map((t) => en.scope.tiers[t]).join(", "))] : []),
+              ];
+              return (
+                <li key={s.division}>
+                  {s.action === "skipped" ? tp.skipped(tradeName(s.division)) : tp.filled(tradeName(s.division), s.linesAdded, trade.templateName)}
+                  {trade.replace && ` ${tp.replaced}`}{s.added && ` · ${tp.addedTrade}`}
+                  {notes.length > 0 && <ul className="list">{notes.map((n, i) => <li key={i} className="muted">{n}</li>)}</ul>}
+                </li>
+              );
+            })}
+          </ul>
+          {pkgOut.trades.some((x) => x.action === "filled" && x.result && !x.result.measurements) && <p className="muted small-text">{tt.noMeasurements}</p>}
+          <p className="muted small-text">{tp.reviewSave}</p>
+          <div className="row">
+            <button type="button" disabled={status === "saving" || pkgKeys.length === 0 || pkgKeys.some((k) => hasBlank(drafts[k]))} onClick={savePackageTrades}>{tp.saveAll}</button>
+            <button type="button" className="secondary" onClick={() => setPkgOut(null)}>{tp.dismiss}</button>
+          </div>
+        </div>
       )}
       {tmplMsg && (
         <div className={tmplMsg.ok ? "ok" : "error"} role="status">
@@ -540,6 +617,117 @@ function TemplatePicker({ jobId, division, tier, onAdd }: { jobId: string; divis
       {err && <p className="error">{err}</p>}
       <div className="row">
         <button type="button" disabled={!pick || busy} onClick={add}>{busy ? tt.adding : tt.add}</button>
+        <button type="button" className="secondary" onClick={() => setOpen(false)}>{tt.cancel}</button>
+      </div>
+    </section>
+  );
+}
+
+type PackageRow = { id: string; name: string; ownerId: string | null; items: { division: string; templateName: string; tiered: boolean }[] };
+
+/**
+ * "Start from package": pick a package, see every trade it will fill, answer for trades that already have lines (replace or
+ * skip) and for trades not on the job (add or leave out), then fill them all. Nothing is saved yet.
+ */
+function PackagePicker({ jobId, tier, divisions, hasLines, onApply }: {
+  jobId: string; tier: Tier; divisions: string[]; hasLines: (division: string) => boolean; onApply: (r: PackageFillResult) => void;
+}) {
+  const tt = en.templates;
+  const tp = en.templates.fromPackage;
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<PackageRow[] | null>(null);
+  const [pick, setPick] = useState("");
+  const [choices, setChoices] = useState<Record<string, "replace" | "skip">>({});
+  const [addTrades, setAddTrades] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setList(null); setPick(""); setChoices({}); setAddTrades({}); setErr(null);
+    let live = true;
+    fetch("/api/template-packages").then((r) => (r.ok ? r.json() : { packages: [] }))
+      .then((b: { packages: PackageRow[] }) => { if (live) setList(b.packages); }).catch(() => live && setList([]));
+    return () => { live = false; };
+  }, [open]);
+
+  const chosen = (list ?? []).find((x) => x.id === pick) ?? null;
+  const onJob = (d: string) => divisions.includes(d);
+  const needsChoice = (chosen?.items ?? []).filter((i) => onJob(i.division) && hasLines(i.division)).map((i) => i.division);
+  const ready = !!chosen && needsChoice.every((d) => choices[d]);
+
+  async function apply() {
+    if (!chosen) return;
+    setBusy(true); setErr(null);
+    const sendChoices: Record<string, "replace" | "skip"> = {};
+    const addDivisions: string[] = [];
+    for (const i of chosen.items) {
+      if (!onJob(i.division)) {
+        if (addTrades[i.division]) addDivisions.push(i.division); else sendChoices[i.division] = "skip";
+      } else if (choices[i.division]) sendChoices[i.division] = choices[i.division];
+    }
+    const res = await fetch(`/api/jobs/${jobId}/scopes/from-package`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ packageId: chosen.id, tier, choices: sendChoices, addDivisions }),
+    }).catch(() => null);
+    const out = ((await res?.json().catch(() => ({}))) ?? {}) as PackageFillResult & { error?: string; message?: string };
+    setBusy(false);
+    if (!res?.ok) {
+      const code = res?.status === 429 ? "rate_limited" : out.error ?? "";
+      return setErr((code === "cannot_add_trade" && out.message) || tp.errors[code] || tt.errors[code] || tt.errors.generic);
+    }
+    onApply(out);
+    setOpen(false);
+  }
+
+  if (!open) return <p><button type="button" className="secondary" onClick={() => setOpen(true)}>{tp.start}</button></p>;
+  return (
+    <section className="panel">
+      <h2>{tp.start}</h2>
+      <p className="muted small-text">{tp.help}</p>
+      {list === null && <p className="muted">{en.productSearch.searching}</p>}
+      {list !== null && list.length === 0 && <p className="muted">{tp.none}</p>}
+      <ul className="list" role="radiogroup" aria-label={tp.start}>
+        {(list ?? []).map((x) => (
+          <li key={x.id}>
+            <label className="check">
+              <input type="radio" name="pkg" checked={pick === x.id} onChange={() => { setPick(x.id); setChoices({}); setAddTrades({}); }} /> {x.name}
+              <span className="muted small-text"> · {x.ownerId ? tt.mine : tt.company} · {x.items.map((i) => tradeName(i.division)).join(" · ")}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {chosen && (
+        <>
+          <p><strong>{tp.fills}</strong></p>
+          <ul className="list">
+            {chosen.items.map((i) => (
+              <li key={i.division}>
+                <strong>{tradeName(i.division)}</strong> <span className="muted small-text">· {i.templateName}{i.tiered ? " · G/B/B" : ""}</span>
+                {!onJob(i.division) && (
+                  <div>
+                    <label className="check">
+                      <input type="checkbox" checked={!!addTrades[i.division]} onChange={(e) => setAddTrades({ ...addTrades, [i.division]: e.target.checked })} />{" "}
+                      {tp.notOnJob(tradeName(i.division))}
+                    </label>
+                  </div>
+                )}
+                {onJob(i.division) && hasLines(i.division) && (
+                  <div className="warn" role="group" aria-label={`${tradeName(i.division)}: ${tp.hasLines}`}>
+                    {tp.hasLines}{" "}
+                    <label className="check"><input type="radio" name={`ch-${i.division}`} checked={choices[i.division] === "replace"} onChange={() => setChoices({ ...choices, [i.division]: "replace" })} /> {tp.replace}</label>{" "}
+                    <label className="check"><input type="radio" name={`ch-${i.division}`} checked={choices[i.division] === "skip"} onChange={() => setChoices({ ...choices, [i.division]: "skip" })} /> {tp.skip}</label>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {needsChoice.length > 0 && <p className="muted small-text">{tp.replaceHelp}</p>}
+          {needsChoice.length > 0 && !ready && <p className="muted small-text">{tp.chooseAll}</p>}
+        </>
+      )}
+      {err && <p className="error">{err}</p>}
+      <div className="row">
+        <button type="button" disabled={!ready || busy} onClick={apply}>{busy ? tp.applying : tp.apply}</button>
         <button type="button" className="secondary" onClick={() => setOpen(false)}>{tt.cancel}</button>
       </div>
     </section>

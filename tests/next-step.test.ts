@@ -4,7 +4,8 @@ import { nextStep, canAdvanceStage, type NextStepFacts } from "../src/lib/jobs/n
 import { checkAdvance } from "../src/lib/jobs/advance.ts";
 import { JOB_STAGES } from "../src/lib/jobs/stage-display.ts";
 import { DEPOSIT_THRESHOLD_CENTS, depositRequiredCents } from "../src/lib/rules.ts";
-import type { Role } from "../src/lib/auth/roles.ts";
+import { ROLES, type Role } from "../src/lib/auth/roles.ts";
+import { en } from "../src/i18n/en.ts";
 
 const facts = (over: Partial<NextStepFacts> = {}): NextStepFacts => ({
   id: "j1", jobType: "retail", estimatorId: "est", needsReview: false, contractCents: 800_000, hasSpecialOrder: false,
@@ -145,4 +146,22 @@ test("once confirmed (or never unsure) the normal steps return; the flag only ma
   assert.equal(step("inspected", { jobType: "insurance", jobTypeUnconfirmed: false })?.label, "Record signed contingency agreement");
   assert.equal(step("new_lead", { jobTypeUnconfirmed: true })?.label, "Book the appointment");
   assert.equal(step("scope_presented", { jobTypeUnconfirmed: true })?.label, "Get contract signed");
+});
+
+test("every next-step label comes from en.ts (so it can be translated)", () => {
+  const known = new Set<string>(Object.values(en.nextStepLabels));
+  const seen = new Set<string>();
+  const variants: Partial<NextStepFacts>[] = [
+    {}, { jobType: "insurance" }, { jobType: "condition_report" }, { needsReview: true }, { jobTypeUnconfirmed: true },
+    { contractCents: null }, { depositPaidCents: 10_000_000 }, { trades: [{ division: "roofing", status: "not_scheduled", crewLeaderId: null }] },
+    { trades: [{ division: "roofing", status: "proposed", crewLeaderId: null }] },
+    { punchTotal: 3, punchOpen: 1 }, { punchTotal: 3, punchOpen: 0 }, { punchTotal: 3, punchOpen: 0, hasLiveInvoice: true },
+  ];
+  for (const stage of JOB_STAGES) for (const role of ROLES) for (const v of variants) {
+    const r = nextStep({ stage, user: U(role, "est"), facts: facts(v), pmDivisions: ["roofing"] });
+    if (!r) continue;
+    assert.ok(known.has(r.label), `"${r.label}" (${stage}) is not in en.nextStepLabels`);
+    seen.add(r.label);
+  }
+  assert.deepEqual([...known].filter((l) => !seen.has(l)), [], "every label in en.nextStepLabels is used");
 });

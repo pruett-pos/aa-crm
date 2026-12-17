@@ -53,7 +53,7 @@ test("admin: every group is built, and listed jobs carry their next step", async
   const v = await loadHome(deps, user("admin"), NOW);
   assert.equal(v.kind, "attention");
   if (v.kind !== "attention") return;
-  assert.equal(v.groups.length, 7);
+  assert.equal(v.groups.length, 8);
   const by = (k: string) => v.groups.find((g) => g.key === k)!;
   assert.equal(by("contractsUnsigned").items[0].nextStep?.label, "Get contract signed");
   assert.equal(by("depositsDue").items[0].nextStep?.label, "Collect deposit");
@@ -75,7 +75,7 @@ test("accounting never runs the sales or sync queries; production manager never 
   assert.ok(pm.calls.includes("openJobActivity:pm"), "PM activity is limited to their divisions in the query");
   assert.ok(!pm.calls.includes("openJobActivity:all"));
   if (v.kind !== "attention") return assert.fail("attention");
-  assert.deepEqual(v.groups.map((g) => g.key), ["waitingOnYou", "staleJobs"]);
+  assert.deepEqual(v.groups.map((g) => g.key), ["waitingOnYou", "materialListsOverdue", "staleJobs"]);
   assert.deepEqual(v.groups[0].items.map((i) => i.jobNumber), [4]);
   assert.equal(v.groups[0].items[0].nextStep?.label, "Confirm crew and install dates");
 });

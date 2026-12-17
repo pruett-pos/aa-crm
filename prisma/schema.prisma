@@ -346,6 +346,7 @@ model Product {
   category     String?
   vendor       String?
   vendorSku    String? @map("vendor_sku")
+  familyId     String? @map("family_id") @db.Uuid
   items        ScopeItem[]
   priceHistory ProductPriceHistory[]
 
@@ -419,6 +420,10 @@ model ScopeItem {
   unit           String?
   autoSpec       Json?    @map("auto_spec")
   qtyManual      Boolean  @default(false) @map("qty_manual")
+  familyId        String?   @map("family_id") @db.Uuid
+  pickedProductId String?   @map("picked_product_id") @db.Uuid
+  pickedBy        String?   @map("picked_by") @db.Uuid
+  pickedAt        DateTime? @map("picked_at") @db.Timestamptz()
   scope          Scope    @relation(fields: [scopeId], references: [id], onDelete: Cascade)
   product        Product? @relation(fields: [productId], references: [id])
 
@@ -693,6 +698,7 @@ model ScopeTemplateLine {
   wasteBps      Int           @default(0) @map("waste_bps")
   rounding      String        @default("up")
   fixedQty      Decimal?      @map("fixed_qty") @db.Decimal(12, 2)
+  familyId      String?       @map("family_id") @db.Uuid
   template      ScopeTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
   @@index([templateId, sortOrder], map: "scope_template_lines_template_idx")
@@ -910,4 +916,27 @@ model TemplatePackageItem {
   @@unique([packageId, division], map: "template_package_items_one_per_trade")
   @@index([templateId], map: "template_package_items_template_idx")
   @@map("template_package_items")
+}
+
+model ProductFamily {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  unit      String
+  active    Boolean  @default(true)
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("product_families")
+}
+
+model MaterialListOverride {
+  jobId     String   @map("job_id") @db.Uuid
+  division  Division
+  reason    String
+  actorId   String?  @map("actor_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@id([jobId, division])
+  @@map("material_list_overrides")
 }

@@ -2,6 +2,7 @@
 import { COMPANY_TZ, localDate } from "../commission/periods.ts";
 import { quoteByline, quoteForDate, type RoofusQuote } from "./quotes.ts";
 import { crewStrings } from "../../i18n/crew.ts";
+import { en } from "../../i18n/en.ts";
 
 export type Greeting = {
   /** Show the card: the person has not closed today's card yet. */
@@ -17,7 +18,14 @@ export type Greeting = {
   speech: string;
   /** The person's voice setting (on by default). */
   voice: boolean;
+  /** One short reminder line ("You have 2 material lists to complete."), or null. Read aloud after the greeting. */
+  note: string | null;
 };
+
+/** Roofus's one-line material list reminder for an estimator with open lists; null at zero. In the CRM only, never emailed. */
+export function materialListNote(count: number): string | null {
+  return count > 0 ? en.home.materialLists.roofusLine(count) : null;
+}
 
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName.trim();
@@ -41,7 +49,7 @@ export function dayPart(at: Date): DayPart {
   return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
 }
 
-export function greetingFor(a: { fullName: string; now: Date; seenOn: string | null; voice: boolean; lang?: string | null }): Greeting {
+export function greetingFor(a: { fullName: string; now: Date; seenOn: string | null; voice: boolean; lang?: string | null; materialLists?: number }): Greeting {
   const date = localDate(a.now);
   const quote = quoteForDate(date);
   const r = crewStrings(a.lang).roofus;
@@ -49,6 +57,7 @@ export function greetingFor(a: { fullName: string; now: Date; seenOn: string | n
   const title = (part === "morning" ? r.goodMorning : part === "afternoon" ? r.goodAfternoon : r.goodEvening)(firstName(a.fullName));
   const dateLabel = longDate(date);
   const byline = quoteByline(quote);
+  const note = materialListNote(a.materialLists ?? 0);
   return {
     show: a.seenOn !== date,
     date,
@@ -56,7 +65,8 @@ export function greetingFor(a: { fullName: string; now: Date; seenOn: string | n
     title,
     quote,
     byline,
-    speech: `${title} Today is ${dateLabel}. ${quote.text}${quote.author === "Roofus" ? "" : ` ${quote.author}.`}`, // Roofus does not sign his own lines out loud
+    speech: `${title} Today is ${dateLabel}.${note ? ` ${note}` : ""} ${quote.text}${quote.author === "Roofus" ? "" : ` ${quote.author}.`}`, // Roofus does not sign his own lines out loud
     voice: a.voice,
+    note,
   };
 }

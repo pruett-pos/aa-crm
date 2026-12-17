@@ -3,6 +3,7 @@ import { en } from "@/i18n/en.ts";
 import type { HomeView } from "@/lib/home/service.ts";
 import { AppointmentList } from "./appointments.tsx";
 import { JobLine } from "./job-line.tsx";
+import { MaterialListsCard } from "../material-list-reminder.tsx";
 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -12,6 +13,7 @@ export function EstimatorDay({ view }: { view: Extract<HomeView, { kind: "estima
   return (
     <>
       <h1>{t.title}</h1>
+      <MaterialListsCard items={view.materialLists} />
       <section className="panel">
         <h2>{t.appointments}</h2>
         <AppointmentList items={view.appointments} empty={t.appointmentsEmpty} />

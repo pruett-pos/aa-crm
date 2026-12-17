@@ -1,10 +1,15 @@
 import { getDb } from "../db.ts";
 import { createPruettClient, pruettConfigFromEnv } from "../../integrations/pruett/client.ts";
-import { createPrismaCatalogStore, createPrismaSyncRunStore } from "./prisma-store.ts";
+import { createPrismaCatalogStore, createPrismaFamilyStore, createPrismaSyncRunStore } from "./prisma-store.ts";
+import type { FamilyStore } from "./families.ts";
 import { previewPriceSync, runPriceSync, type SyncDeps, type SyncOptions, type SyncRunStore } from "./price-sync.ts";
 import type { CatalogStore } from "./service.ts";
 
-const g = globalThis as unknown as { __aaCatalogStore?: CatalogStore; __aaSyncRunStore?: SyncRunStore };
+const g = globalThis as unknown as { __aaCatalogStore?: CatalogStore; __aaSyncRunStore?: SyncRunStore; __aaFamilyStore?: FamilyStore };
+
+export function getFamilyStore(): FamilyStore {
+  return (g.__aaFamilyStore ??= createPrismaFamilyStore(getDb()));
+}
 
 export function getCatalogStore(): CatalogStore {
   return (g.__aaCatalogStore ??= createPrismaCatalogStore(getDb()));

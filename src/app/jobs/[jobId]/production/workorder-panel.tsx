@@ -119,7 +119,7 @@ function Order({ lang, o, jobId, post, busy, done }: { lang: string; o: WorkOrde
             }}>{w.add}</button>
           </details>
           <p>
-            {o.colorsMissing > 0 && <span className="warn">{w.colorsNeeded(o.colorsMissing)} </span>}
+            {o.picksMissing > 0 && <span className="warn">{w.colorsNeeded(o.picksMissing)} </span>}
             <button type="button" disabled={busy || !o.canIssue} onClick={async () => { const r = await post(url, { action: "issue" }); if (r.ok) await done(w.issued); }}>{w.issue}</button>{" "}
             <span className="muted small-text">{w.issueHint}</span>
           </p>

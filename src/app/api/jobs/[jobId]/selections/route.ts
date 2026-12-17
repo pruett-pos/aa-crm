@@ -6,10 +6,16 @@ import { saveSelections } from "@/lib/production/logic.ts";
 import { productionErrorResponse } from "@/lib/production/http.ts";
 
 type Ctx = { params: Promise<{ jobId: string }> };
-const Body = z.object({ items: z.array(z.object({ itemId: z.string().max(64), color: z.string().max(100).nullable() })).max(500) });
+const Body = z.object({
+  items: z.array(z.object({
+    itemId: z.string().max(64),
+    color: z.string().max(100).nullable().optional(),
+    productId: z.string().max(64).nullable().optional(),
+  })).max(500),
+});
 
-// Roles: the job's estimator or admin. Enter or change colors on the chosen packages after signing and before the order.
-// Colors never change a price.
+// Roles: the job's estimator or admin. The material list after signing and before the order: the exact color SKU for each
+// "any color" (family) line, and an optional color note on other lines. Picks never change a price.
 export async function PUT(req: Request, { params }: Ctx) {
   const check = await requireRole("admin", "estimator");
   if (!check.ok) return check.response;

@@ -265,6 +265,8 @@ button.choice small { font-weight: 400; }
 .banner-route { font-weight: 700; color: var(--navy); }
 .use-customer { margin-top: 0.5rem; min-height: 48px; }
 .row.nogap { margin-top: 0; }
+.picker-row > p { margin: 0; }
+.picker-row > .panel { flex-basis: 100%; }
 .state-input { width: 4rem; }
 .slot-controls { align-items: center; margin-bottom: 0.75rem; }
 .slot-grid { margin-top: 0.75rem; }

@@ -9,13 +9,17 @@ import { autoSpecProblem, cleanAutoSpec, type QtyMode, type Template, type Templ
 // estimators. A personal template belongs to one person: only they see it and change it; an admin can see it (to promote
 // it to a company template) but not change it.
 
-export type TemplateErrorCode = "not_found" | "forbidden" | "invalid_template" | "no_scope" | "contract_signed" | "wrong_trade";
+export type TemplateErrorCode = "not_found" | "forbidden" | "invalid_template" | "no_scope" | "contract_signed" | "wrong_trade"
+  | "in_use" | "needs_trades" | "needs_choice" | "cannot_add_trade" | "carrier_priced";
 
 export class TemplateError extends Error {
   code: TemplateErrorCode;
-  constructor(code: TemplateErrorCode, message?: string) {
+  /** The trades the estimator still has to answer for (needs_trades, needs_choice). */
+  divisions?: Division[];
+  constructor(code: TemplateErrorCode, message?: string, divisions?: Division[]) {
     super(message ?? code);
     this.code = code;
+    if (divisions) this.divisions = divisions;
   }
 }
 
@@ -127,7 +131,9 @@ export function validateTemplate(input: TemplateInput, knownProductIds: Readonly
 
 // ---------- Making and changing ----------
 export type AuditFn = (entry: { action: string; entityId: string; summary: string; details?: Record<string, unknown> }) => Promise<void>;
-type Deps = { store: TemplateStore; productIds: () => Promise<ReadonlySet<string>>; audit: AuditFn };
+/** The packages that use a template (see package-service.ts); a used template can't be deleted or moved to another trade. */
+export type PackagesUsing = { usingTemplate(templateId: string): Promise<{ id: string; name: string; ownerId: string | null }[]> };
+type Deps = { store: TemplateStore; productIds: () => Promise<ReadonlySet<string>>; audit: AuditFn; packages: PackagesUsing };
 
 /** `company`: only admins. Otherwise a personal template for this admin or estimator. */
 export async function createTemplate(d: Deps, u: AuthUser, input: TemplateInput, company: boolean, source: string | null = null): Promise<Template> {
@@ -142,6 +148,10 @@ export async function updateTemplate(d: Deps, u: AuthUser, id: string, input: Te
   const cur = await getTemplate(d.store, u, id);
   if (!canEditTemplate(u, cur)) throw new TemplateError("forbidden");
   const clean = validateTemplate(input, await d.productIds(), { company: cur.ownerId === null });
+  if (clean.division !== cur.division) {
+    const used = await templateInUseMessage(d.packages, u, id, "trade");
+    if (used) throw new TemplateError("in_use", used);
+  }
   const t = await d.store.update(id, clean);
   await d.audit({ action: "template.changed", entityId: id, summary: `Changed template "${t.name}"`, details: { lines: t.lines.length, ballparkDefault: t.ballparkDefault } });
   return t;
@@ -150,8 +160,27 @@ export async function updateTemplate(d: Deps, u: AuthUser, id: string, input: Te
 export async function deleteTemplate(d: Deps, u: AuthUser, id: string): Promise<void> {
   const cur = await getTemplate(d.store, u, id);
   if (!canEditTemplate(u, cur)) throw new TemplateError("forbidden");
+  const used = await templateInUseMessage(d.packages, u, id, "delete");
+  if (used) throw new TemplateError("in_use", used);
   await d.store.remove(id);
   await d.audit({ action: "template.deleted", entityId: id, summary: `Deleted template "${cur.name}"` });
+}
+
+/**
+ * Why a template can't be deleted (or moved to another trade): the packages that use it, named where this person can see
+ * them. Null = no package uses it.
+ */
+export async function templateInUseMessage(packages: PackagesUsing, u: AuthUser, templateId: string, doing: "delete" | "trade"): Promise<string | null> {
+  const using = await packages.usingTemplate(templateId);
+  if (using.length === 0) return null;
+  const seen = using.filter((p) => canSeeTemplate(u, p)).map((p) => p.name).sort((a, b) => a.localeCompare(b));
+  const others = using.length - seen.length;
+  const names = [...seen.map((n) => `"${n}"`), ...(others > 0 ? [`${others} other${others === 1 ? "" : "s"}`] : [])];
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const which = using.length === 1 ? "the package" : "the packages";
+  return doing === "delete"
+    ? `This template is used by ${which} ${list}. Take it out of ${using.length === 1 ? "it" : "them"} first.`
+    : `This template is used by ${which} ${list}, so its trade can't change. Take it out of ${using.length === 1 ? "it" : "them"} first.`;
 }
 
 /** Admin only: a personal template becomes a company template everyone can use. */

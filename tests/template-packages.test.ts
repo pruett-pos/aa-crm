@@ -291,6 +291,36 @@ test("apply: a non-tiered template on the carrier's tier skips that trade and sa
   assert.deepEqual(better.carrierKept, []);
 });
 
+test("apply: a family-line template on an insurance job fills Better and Best with the family, never the carrier's Good", async () => {
+  const s = setup();
+  await s.measure();
+  s.scopes.families = [{ id: "fam", name: "Malarkey Highlander shingles", unit: "sq", costCents: 12_320, usable: true, specialOrder: false, members: [{ id: "hl-sg", sku: "HL-SG", name: "MALARKEY HIGHLANDER STORM GRAY" }] }];
+  const fam = (tier: Tier, factor: number) => line({ tier, productId: null, familyId: "fam", auto: spec("roof_squares", { factor }) } as Partial<TemplateLine>);
+  const r = await s.tmpl("Roof family G/B/B", "roofing", [fam("good", 1), fam("better", 1), fam("best", 1)], { tiered: true });
+  const p = await createPackage(s.d, admin, pkg("Insurance roof", [r.id]), true);
+  await carrierRoofGood(s);
+
+  const out = await fillFromPackage(s.fill, est, { jobId: "j1", packageId: p.id, tier: "good", choices: { roofing: "replace" } });
+  const roof = out.trades[0].result!;
+  assert.deepEqual(roof.tiers.map((x) => x.tier), ["better", "best"]);
+  assert.deepEqual(roof.carrierKept, ["good"]);
+  for (const t of roof.tiers) {
+    assert.deepEqual(t.items.map((i) => [i.familyId, i.productId ?? null, i.quantity]), [["fam", null, 20]], t.tier); // 20 squares
+  }
+  // The builder gets the family so it can price the lines (its highest color's cost), and no color SKU.
+  assert.deepEqual(roof.families.map((f) => f.id), ["fam"]);
+  assert.deepEqual(roof.products, []);
+
+  // A single "Start from template" with the same tiered template, started on the carrier's Good: Better and Best only.
+  const one = await fillFromTemplate(s.fill, est, { jobId: "j1", templateId: r.id, division: "roofing", tier: "good" });
+  assert.deepEqual(one.tiers.map((x) => x.tier), ["better", "best"]);
+  assert.deepEqual(one.carrierKept, ["good"]);
+  assert.deepEqual(one.families.map((f) => f.id), ["fam"]);
+  // The carrier's Good is untouched: still its own single line.
+  const good = (await s.scopes.listScopes("j1")).find((x) => x.division === "roofing" && x.tier === "good")!;
+  assert.deepEqual([good.pricing, good.items.length], ["carrier", 1]);
+});
+
 test("apply: a trade the job doesn't list is added only once the estimator confirms it", async () => {
   const s = setup(["roofing"]);
   await s.measure();

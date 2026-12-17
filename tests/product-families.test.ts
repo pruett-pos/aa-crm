@@ -184,6 +184,47 @@ test("customer: the presentation and the contract show the family name only, nev
   assert.ok(view.includes("Malarkey Highlander shingles") && !/Storm Gray|hl-sg|pickedProductId/i.test(view));
 });
 
+test("insurance: a Xactimate-priced package with a family line shows the carrier's lines only, and never a color", () => {
+  // Roofing is the carrier's imported Xactimate estimate (pricing "carrier"): the customer sees the carrier's lines; A&A's
+  // cost lines, including a family line whose color SKU has been picked, are never on the contract or the presentation.
+  const roofing: StoredScope = {
+    id: "s1", selected: true, division: "roofing", tier: "good", title: "Insurance estimate", pricing: "carrier",
+    targetMarginBps: 0, costCents: 380_000, saleCents: 906_167, marginBps: 5806,
+    items: [
+      { id: "c1", kind: "carrier", sortOrder: 0, productId: null, description: "Laminated - comp. shingle rfg. - w/out felt",
+        quantity: 27.33, unit: "SQ", unitCostCents: 0, unitPriceCents: 33_156, color: null },
+      { id: "m1", kind: "material", sortOrder: 1, productId: null, familyId: "fam", pickedProductId: "hl-sg", description: "Malarkey Highlander shingles",
+        quantity: 28, unit: "sq", unitCostCents: 12_320, unitPriceCents: 0, color: "Storm Gray" },
+      { id: "m2", kind: "material", sortOrder: 2, productId: "nails", description: "COIL NAILS 1-1/4", quantity: 4, unit: "box", unitCostCents: 3_520, unitPriceCents: 0, color: null },
+    ],
+  };
+  // Gutters on the same job is a hand-built (margin-priced) package with its own family line, also picked.
+  const gutters: StoredScope = {
+    id: "s2", selected: true, division: "gutters", tier: "good", title: "Seamless gutters", pricing: "margin",
+    targetMarginBps: 4000, costCents: 60_000, saleCents: 100_000, marginBps: 4000,
+    items: [
+      { id: "g1", kind: "material", sortOrder: 0, productId: null, familyId: "gfam", pickedProductId: "gut-wht", description: "6 in seamless gutter",
+        quantity: 120, unit: "ft", unitCostCents: 500, unitPriceCents: 833, color: "White" },
+    ],
+  };
+  const sections = contractSections(["roofing", "gutters"], new Map([["roofing", roofing], ["gutters", gutters]]));
+  assert.deepEqual(sections[0].items, [{ description: "Laminated - comp. shingle rfg. - w/out felt", quantity: 27.33, unitPriceCents: 33_156, color: null }]);
+  assert.equal(sections[0].subtotalCents, 906_167);                            // sale = the carrier's RCV
+  assert.deepEqual(sections[1].items, [{ description: "6 in seamless gutter", quantity: 120, unitPriceCents: 833, color: null }]);
+
+  const text = contractText({
+    jobNumber: 9, customerName: "Test Customer", propertyAddress: "123 Test St", sections,
+    totalCents: 1_006_167, depositCents: 0, issuedOn: new Date("2026-12-01T12:00:00Z"),
+  } as never).lines.join("\n");
+  assert.match(text, /Laminated - comp\. shingle rfg\. - w\/out felt/);
+  assert.match(text, /6 in seamless gutter/);
+  assert.ok(!/Malarkey|COIL NAILS|Storm Gray|White|hl-sg|gut-wht/i.test(text), text);
+
+  const view = JSON.stringify(presentationView([roofing, gutters], [{ division: "roofing", selectedTier: "good" }, { division: "gutters", selectedTier: "good" }]));
+  assert.ok(view.includes("Laminated - comp. shingle rfg.") && view.includes("6 in seamless gutter"), view);
+  assert.ok(!/Malarkey|COIL NAILS|Storm Gray|White|hl-sg|gut-wht|pickedProductId/i.test(view), view);
+});
+
 // ---------- the routes ----------
 test("routes: every product-family route is admin only", () => {
   for (const f of ["route.ts", "[id]/route.ts", "[id]/members/route.ts", "suggest/route.ts"]) {
